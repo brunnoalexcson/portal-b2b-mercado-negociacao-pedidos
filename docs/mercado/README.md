@@ -4,13 +4,13 @@ Responsável: Brunno Alexcson. Porta `8105`, rotas `/api/v1/mercado`, schema Pos
 
 O serviço acompanha, por produto, a oferta disponível e a demanda aberta do portal e decide como cada compra é negociada: negociação direta entre um comprador e a oferta que ele escolher, ou leilão em lote quando a demanda supera a oferta e os fornecedores aceitam a sugestão de leilão. É o bloco 5 do diagrama da arquitetura ("calcula oferta vs demanda, define modo de negociação, inicia leilões quando necessário").
 
-## Situação em 27/11/2026 (v0.12)
+## Situação em 27/11/2026 (v0.13)
 
 | Item | Situação |
 |---|---|
-| Especificação (ESP-MRC-001 v0.12) | Rascunho no modelo ERS-LLM v1.2 do QA, antes do gate G1; 17 RFs, 59 CAs, decisões DG-01 a DG-70 |
+| Especificação (ESP-MRC-001 v0.13) | Rascunho no modelo ERS-LLM v1.2 do QA, antes do gate G1; 17 RFs, 59 CAs, decisões DG-01 a DG-70 |
 | Contratos de eventos | Schemas JSON e exemplos validados para os 12 tópicos; conferidos contra os contratos do Pedidos e do Fornecimento |
-| Código (`services/mercado-service/`) | Implementado na estrutura do `pedidos-service`: 205 testes automatizados (Python 3.12, no build Docker) e fluxo real validado na demonstração local com duas réplicas, Redpanda e PostgreSQL. Falta rodar no kit, que depende da criação dos tópicos (INT-MRC-03), e a evidência de concorrência com duas réplicas reais para os RNFs no gate G2 |
+| Código (`services/mercado-service/`) | Implementado na estrutura do `pedidos-service`: 206 testes automatizados (Python 3.12, no build Docker) e fluxo real validado na demonstração local com duas réplicas, Redpanda e PostgreSQL. Deploy na AWS do kit pelo workflow `deploy-mercado.yml`, no modelo do Pedidos e da Negociação. Falta rodar no kit, que depende da criação dos tópicos (INT-MRC-03), e a evidência de concorrência com duas réplicas reais para os RNFs no gate G2 |
 | Alinhamento com Pedidos | Fechado em 19/11 (INT-MRC-02): a ESP-PED-001 não muda |
 | Alinhamento com Fornecimento e Produtos | Fechado em 25/11 (INT-MRC-05): o contrato de eventos v2.5 (23/11) registra o Mercado como consumidor dos 5 eventos de produto e oferta; o documento de requisitos (v0.13) e a ESP-PRD-001 (v2.3) foram alinhados no PR #45 e a issue #44 de `davicalvarenga/Sistema-MicServ-SD` foi fechada |
 | Alinhamento com Compra e Demanda | Fechado em 26/11 (INT-MRC-04): as issues [#1](https://github.com/LuccaStuart/portal-b2b-compra-demanda/issues/1) e [#2](https://github.com/LuccaStuart/portal-b2b-compra-demanda/issues/2) foram respondidas, com todos os pedidos aceitos. A demanda não é editável na v1 e não haverá evento de expiração |

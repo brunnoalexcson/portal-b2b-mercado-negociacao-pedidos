@@ -1,6 +1,6 @@
 # Mercado (Matching Engine) do Portal B2B
 
-Implementação da [ESP-MRC-001 v0.12](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas, calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
+Implementação da [ESP-MRC-001 v0.13](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas, calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
 
 ## Estrutura
 
@@ -25,7 +25,7 @@ A suíte de aceitação usa dublês das portas e roda sem infraestrutura. Os tes
 wsl sh -c 'docker build --target test --build-context contratos=docs/mercado/contratos -t mercado-service:test services/mercado-service'
 ```
 
-Resultado esperado: `205 passed, 4 skipped` (os 4 testes de `tests/test_fluxo_real.py` só rodam dentro da demonstração).
+Resultado esperado: `206 passed, 4 skipped` (os 4 testes de `tests/test_fluxo_real.py` só rodam dentro da demonstração).
 
 ## Demonstração local
 
@@ -105,3 +105,19 @@ Para repetir a apresentação, basta rodar o passo 2 de novo: cada execução cr
 ## Conectar ao kit
 
 O [override](compose.mercado.yml) troca o build de `app1-mercado` e `app2-mercado` por este projeto e acrescenta `mercado-migrate`; as réplicas só sobem depois da migração. Informe `MERCADO_PROJECT_DIR` (caminho absoluto desta pasta), `MERCADO_DATABASE_URL` (role `svc_mercado`) e `MERCADO_MIGRATION_DATABASE_URL` (role `portal_ddl`), com host `pg-primary` e banco `portal_b2b`. Senhas com caracteres especiais vão codificadas na URL (`!` → `%21`, `#` → `%23`). Os tópicos do §7.3 e do §7.4 precisam existir no Redpanda (INT-MRC-03); sem eles, `/health/ready` responde 503.
+
+## Deploy na AWS (ambiente de integração do kit)
+
+O workflow `.github/workflows/deploy-mercado.yml`, na raiz do repositório do grupo, segue o modelo do kit, como o do Pedidos e o da Negociação. Ele constrói a imagem `runtime` a partir de `services/mercado-service` e publica em `app1` e `app2` a cada push na `main` que mexa nessa pasta. Também dá para rodar manualmente, em **Actions → Run workflow**.
+
+O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DATABASE_URL`, `KAFKA_BOOTSTRAP_SERVERS` e `PORT`.
+
+| Variável | Sem ela |
+|---|---|
+| `JWKS_URL` | Usa `http://usuarios-service:8101/.well-known/jwks.json` (Identity na rede interna da AWS) |
+| `MIGRATION_DATABASE_URL` (role `portal_ddl`) | O container não migra; a Infra precisa aplicar as migrações `0001` e `0002` |
+| `KAFKA_GROUP_ID` | `mercado-service-v1` |
+
+Quando `MIGRATION_DATABASE_URL` existe, o container roda `alembic upgrade head` antes de subir. Uma trava no banco serializa as duas réplicas.
+
+Os tópicos `produto_atualizado`, `fornecimento_atualizado` e `demanda_cancelada` ainda não estão entre os oficiais do kit (issue #6 do kit): até a Infra criá-los, o `/health/ready` responde 503.

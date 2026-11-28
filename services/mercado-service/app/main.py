@@ -18,7 +18,8 @@ from app.portas import ChavesPublicas, Clock, ConfigMercado, EventBus, MercadoRe
 
 log = logging.getLogger("app.main")
 PORTA = 8105
-JWKS_PADRAO = "https://identity.matheus-alves.dev/.well-known/jwks.json"
+# sem JWKS_URL (o docker-compose.aws.yml do kit não injeta), usa o Identity na rede interna da AWS
+JWKS_PADRAO = "http://usuarios-service:8101/.well-known/jwks.json"
 CAMPOS_LOG = ("produtoId", "demandaId", "negociacaoId", "eventId")
 
 
@@ -97,7 +98,7 @@ def ler_config(ambiente) -> ConfigMercado:
 
 
 def criar_app_real() -> fastapi.FastAPI:
-    """`uvicorn app.main:criar_app_real --factory --host 0.0.0.0 --port 8105`."""
+    """`uvicorn app.main:criar_app_real --factory --host 0.0.0.0 --port ${PORT:-8105}`."""
     from app.adaptadores.jwks import ChavesJwks
     from app.adaptadores.kafka import EventBusKafka
     from app.adaptadores.postgres import RepositorioPostgres
@@ -125,7 +126,7 @@ def criar_app_real() -> fastapi.FastAPI:
     async def ciclo_de_vida(_app):
         repositorio.pool.open(wait=False)
         tarefas = [asyncio.create_task(bus.run()), asyncio.create_task(agendador())]
-        log.info("mercado-service iniciado na porta %s", PORTA)
+        log.info("mercado-service iniciado na porta %s", os.getenv("PORT", PORTA))
         try:
             yield
         finally:

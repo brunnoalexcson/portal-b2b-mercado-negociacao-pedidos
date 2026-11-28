@@ -14,7 +14,8 @@ from app.portas import RepositorioIndisponivel
 
 log = logging.getLogger("app.adaptadores.postgres")
 
-VERSAO_MIGRACAO = "0001"
+# Versão que o /health/ready exige no banco: atualizar junto com cada migração nova (teste em tests/test_migracoes.py)
+VERSAO_MIGRACAO = "0002"
 SQLSTATE_INDISPONIVEL = {"57P01", "57P02", "57P03"}
 JSONB = {"origem", "destino"}
 

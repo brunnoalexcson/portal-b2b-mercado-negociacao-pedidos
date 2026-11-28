@@ -2,7 +2,7 @@ import os
 import time
 
 from alembic import context
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
@@ -26,4 +26,6 @@ else:
     with connection:
         context.configure(connection=connection, **options)
         with context.begin_transaction():
+            # app1 e app2 sobem juntas e as duas migram: a trava serializa, e a segunda já encontra a versão nova
+            connection.execute(text("SELECT pg_advisory_xact_lock(hashtext('mercado-migracao'))"))
             context.run_migrations()
