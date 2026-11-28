@@ -1,0 +1,23 @@
+--- a/scripts/aws-deploy-service.sh
++++ b/scripts/aws-deploy-service.sh
+@@ -39,11 +39,15 @@ if [[ ! -f "${ENV_FILE}" ]]; then
+ fi
+ 
+ cd "${APP_DIR}"
+-# Carrega AWS_REGION e ECR_REGISTRY
+-set -a
+-# shellcheck disable=SC1090
+-source "${ENV_FILE}"
+-set +a
++# O .env e entrada do Docker Compose, nunca codigo shell.
++# Ler somente os dois valores publicos necessarios ao login no ECR.
++AWS_REGION="$(sed -n 's/^AWS_REGION=//p' "${ENV_FILE}" | tail -n 1 | tr -d '\r')"
++ECR_REGISTRY="$(sed -n 's/^ECR_REGISTRY=//p' "${ENV_FILE}" | tail -n 1 | tr -d '\r')"
++if [[ ! "${AWS_REGION}" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] ||
++   [[ ! "${ECR_REGISTRY}" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$ ]]; then
++  echo "ERRO: AWS_REGION ou ECR_REGISTRY ausente/invalido no .env." >&2
++  exit 1
++fi
+ 
+ echo "==> [$(hostname)] Fazendo login no Amazon ECR (${ECR_REGISTRY})..."
+ aws ecr get-login-password --region "${AWS_REGION}" \
