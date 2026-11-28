@@ -4,6 +4,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
 
+from app.jsonio import validar_texto, validar_textos_json
+
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 CORRELACAO_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 DATA_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -55,6 +57,10 @@ def texto(dados, campo, maximo=64, opcional=False):
         return None
     if not isinstance(valor, str) or not valor.strip() or len(valor) > maximo or "\x00" in valor:
         raise Invalido(f"{campo}: texto inválido")
+    try:
+        validar_texto(valor)
+    except ValueError as exc:
+        raise Invalido(f"{campo}: texto inválido") from exc
     return valor
 
 
@@ -251,6 +257,10 @@ PAYLOADS = {
 
 def validar_evento(topico, mensagem):
     """Valida o envelope e o payload (§7.3). Devolve o envelope com o payload normalizado."""
+    try:
+        validar_textos_json(mensagem)
+    except (ValueError, RecursionError) as exc:
+        raise Invalido("mensagem: texto não persistível") from exc
     if not isinstance(mensagem, dict):
         raise Invalido("mensagem: objeto esperado")
     faltando = [campo for campo in ENVELOPE if campo not in mensagem]

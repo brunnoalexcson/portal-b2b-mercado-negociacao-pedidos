@@ -84,11 +84,13 @@ class Repositorio:
     def registrar_evento_processado(self, source, event_id, topico):
         self.eventos.add((source, event_id))
 
-    def obter_produto(self, produto_id):
+    def obter_produto(self, produto_id, bloquear=False):
         return copy.deepcopy(self.produtos.get(produto_id))
 
     def salvar_produto(self, produto):
-        self.produtos[produto["produtoId"]] = copy.deepcopy(produto)
+        atual = self.produtos.get(produto["produtoId"])
+        if atual is None or produto["timestamp"] > atual["timestamp"]:
+            self.produtos[produto["produtoId"]] = copy.deepcopy(produto)
 
     def obter_oferta(self, fornecimento_id):
         return copy.deepcopy(self.ofertas.get(fornecimento_id))
@@ -114,11 +116,14 @@ class Repositorio:
     def remover_pendente(self, negociacao_id, fornecimento_id):
         self.pendentes.pop((negociacao_id, fornecimento_id), None)
 
-    def listar_pendentes(self, limite, produto_id=None, fornecimento_id=None):
+    def listar_pendentes(self, limite, produto_id=None, fornecimento_id=None, apos=None):
         itens = [p for p in self.pendentes.values()
                  if (produto_id is None or p["payload"]["produtoId"] == produto_id)
                  and (fornecimento_id is None or p["fornecimentoId"] == fornecimento_id)]
-        return copy.deepcopy(sorted(itens, key=lambda p: p["recebidoEm"])[:limite])
+        def chave(p):
+            return p["recebidoEm"], p["negociacaoId"], p["fornecimentoId"]
+        itens = [p for p in itens if apos is None or chave(p) > apos]
+        return copy.deepcopy(sorted(itens, key=chave)[:limite])
 
     def obter_pedido(self, pedido_id, bloquear=False):
         return copy.deepcopy(self.pedidos.get(pedido_id))
@@ -169,9 +174,12 @@ class Repositorio:
     def salvar_entrega_pendente(self, entrega):
         self.entregas[(entrega["pedidoId"], entrega["entregaId"])] = copy.deepcopy(entrega)
 
-    def listar_entregas_pendentes(self, pedido_id, limite):
+    def listar_entregas_pendentes(self, pedido_id, limite, apos=None):
         itens = [e for e in self.entregas.values() if pedido_id is None or e["pedidoId"] == pedido_id]
-        return copy.deepcopy(sorted(itens, key=lambda e: e["recebidoEm"])[:limite])
+        def chave(e):
+            return e["recebidoEm"], e["pedidoId"], e["entregaId"]
+        itens = [e for e in itens if apos is None or chave(e) > apos]
+        return copy.deepcopy(sorted(itens, key=chave)[:limite])
 
     def remover_entrega_pendente(self, pedido_id, entrega_id):
         self.entregas.pop((pedido_id, entrega_id), None)

@@ -57,14 +57,13 @@ def _redigir(dados):
 
 def original_dlt(mensagem):
     """originalEvent da DLT para um objeto já lido (§7.4)."""
-    original = _redigir(mensagem)
     try:
+        original = _redigir(mensagem)
         texto = dumps(original)
     except (TypeError, ValueError, RecursionError):
-        texto = str(original)
-        original = None
-    bruto = texto.encode("utf-8", errors="replace")
-    if original is None or len(bruto) > LIMITE_DLT:
+        return "[omitido: objeto não serializável ou profundo demais para diagnóstico]"
+    bruto = texto.encode("utf-8", errors="backslashreplace")
+    if len(bruto) > LIMITE_DLT:
         return bruto[:LIMITE_DLT].decode("utf-8", errors="ignore")
     return original
 
@@ -145,6 +144,7 @@ class Servico:
         dados = mensagem if isinstance(mensagem, dict) else {}
         recebido = dados.get("eventId")
         nome = f"pedidos.dlt:{topico}:{recebido if isinstance(recebido, str) else 'desconhecido'}"
+        nome = nome.encode("utf-8", errors="backslashreplace").decode("utf-8")
         agregado = dados.get("aggregateId")
         chave = agregado if isinstance(agregado, str) and 1 <= len(agregado) <= 128 else "desconhecido"
         correlacao = dados.get("correlationId")
@@ -209,7 +209,7 @@ class Servico:
     # RF-01 ------------------------------------------------------------
 
     def _aplicar_produto_cadastrado(self, ctx, p):
-        atual = self.repo.obter_produto(p["produtoId"])
+        atual = self.repo.obter_produto(p["produtoId"], bloquear=True)
         novo = {**p, "timestamp": ctx.timestamp}
         if atual is None or ctx.timestamp > atual["timestamp"]:
             self.repo.salvar_produto(novo)
@@ -586,29 +586,37 @@ class Servico:
     def reconciliar(self):
         total = 0
         agora = self.agora()
-        pendentes = self.repo.listar_pendentes(100)
-        antigas = [p for p in pendentes if agora - p["recebidoEm"] > timedelta(hours=24)]
-        # shortcut: os gauges contam até 100 pendências (o limite da leitura); trocar por COUNT se passar disso.
-        self.metricas.pendencias.set(len(pendentes))
-        self.metricas.pendencias_antigas.set(len(antigas))
-        for pendente in antigas:
-            log.warning("Solicitação pendente há mais de 24 h",
-                        extra={"codigo": "PENDENCIA_ANTIGA", "negociacaoId": pendente["negociacaoId"],
-                               "eventId": pendente["eventId"], "correlationId": pendente["correlationId"]})
-        for pendente in pendentes:
-            try:
-                total += self._reavaliar(pendente)
-            except RepositorioIndisponivel:
-                raise
-            except Exception as exc:
-                log.warning("Pendência não reavaliada: %s", descrever(exc))
-        for entrega in self.repo.listar_entregas_pendentes(None, 100):
-            try:
-                total += self._reavaliar_entrega(entrega)
-            except RepositorioIndisponivel:
-                raise
-            except Exception as exc:
-                log.warning("Entrega guardada não reavaliada: %s", descrever(exc))
+        cursor = None
+        quantidade = antigas = 0
+        while pendentes := self.repo.listar_pendentes(100, apos=cursor):
+            quantidade += len(pendentes)
+            ultimo = pendentes[-1]
+            cursor = (ultimo["recebidoEm"], ultimo["negociacaoId"], ultimo["fornecimentoId"])
+            for pendente in pendentes:
+                if agora - pendente["recebidoEm"] > timedelta(hours=24):
+                    antigas += 1
+                    log.warning("Solicitação pendente há mais de 24 h",
+                                extra={"codigo": "PENDENCIA_ANTIGA", "negociacaoId": pendente["negociacaoId"],
+                                       "eventId": pendente["eventId"], "correlationId": pendente["correlationId"]})
+                try:
+                    total += self._reavaliar(pendente)
+                except RepositorioIndisponivel:
+                    raise
+                except Exception as exc:
+                    log.warning("Pendência não reavaliada: %s", descrever(exc))
+        self.metricas.pendencias.set(quantidade)
+        self.metricas.pendencias_antigas.set(antigas)
+        cursor = None
+        while entregas := self.repo.listar_entregas_pendentes(None, 100, apos=cursor):
+            ultima = entregas[-1]
+            cursor = (ultima["recebidoEm"], ultima["pedidoId"], ultima["entregaId"])
+            for entrega in entregas:
+                try:
+                    total += self._reavaliar_entrega(entrega)
+                except RepositorioIndisponivel:
+                    raise
+                except Exception as exc:
+                    log.warning("Entrega guardada não reavaliada: %s", descrever(exc))
         return total
 
     # ------------------------------------------------------------ API

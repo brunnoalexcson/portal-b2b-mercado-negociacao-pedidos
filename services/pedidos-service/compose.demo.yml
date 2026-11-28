@@ -134,6 +134,9 @@ services:
       PEDIDOS_DEMO: "1"
       LOG_LEVEL: INFO
       PEDIDOS_API_URL: http://gateway:8080
+      # Somente testes: bancos descartáveis para migração e concorrência.
+      TEST_DATABASE_ADMIN_URL: postgresql://demo_admin:pedidos_demo_admin@db:5432/portal_b2b
+      MIGRATION_DATABASE_URL: postgresql://portal_ddl:pedidos_demo_ddl@db:5432/portal_b2b
       PEDIDOS_IDENTITY_URL: http://identity:8000
       DATABASE_URL: postgresql://svc_pedidos:pedidos_demo_app@db:5432/portal_b2b
       KAFKA_BOOTSTRAP_SERVERS: broker:9092

@@ -39,6 +39,17 @@ jobs:
       - name: Checkout do codigo
         uses: actions/checkout@v4
 
+      - name: Testar Pedidos com PostgreSQL e Redpanda
+        run: |
+          docker compose -p pedidos-ci -f services/pedidos-service/compose.demo.yml up -d --build gateway
+          docker compose -p pedidos-ci -f services/pedidos-service/compose.demo.yml run --build --rm --no-deps teste
+
+      - name: Encerrar ambiente de teste
+        if: always()
+        run: |
+          docker compose -p pedidos-ci -f services/pedidos-service/compose.demo.yml logs --tail 40 app1 app2
+          docker compose -p pedidos-ci -f services/pedidos-service/compose.demo.yml down --volumes
+
       - name: Configurar credenciais AWS
         uses: aws-actions/configure-aws-credentials@v4
         with:

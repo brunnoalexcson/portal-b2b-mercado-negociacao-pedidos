@@ -144,7 +144,7 @@ class KafkaEventBus:
         falha = {**falha, "eventId": str(uuid5(NAMESPACE_URL, f"pedidos.dlt:{origem}")), "aggregateId": chave}
         if not isinstance(falha.get("correlationId"), str) or not CORRELACAO_RE.fullmatch(falha["correlationId"]):
             falha["correlationId"] = str(uuid4())
-        await asyncio.wait_for(produtor.send_and_wait("pedidos.dlt", dumps(falha).encode("utf-8"),
+        await asyncio.wait_for(produtor.send_and_wait("pedidos.dlt", dumps(falha).encode("utf-8", "backslashreplace"),
                                                       key=chave.encode("utf-8")), timeout=5)
 
     # ------------------------------------------------------------ publicador da outbox

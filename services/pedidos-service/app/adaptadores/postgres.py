@@ -14,7 +14,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 from app.jsonio import dumps, loads
 from app.portas import RepositorioIndisponivel
 
-VERSAO_ESQUEMA = "0001"
+VERSAO_ESQUEMA = "0002"
 INDISPONIVEL = {"57P01", "57P02", "57P03"}
 _conexao = ContextVar("pedidos_conexao", default=None)
 
@@ -151,7 +151,9 @@ class PostgresRepositorio:
     # ------------------------------------------------------------ projeções
 
     @traduzir
-    def obter_produto(self, produto_id):
+    def obter_produto(self, produto_id, bloquear=False):
+        if bloquear:
+            self._executar("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("produto:" + produto_id,))
         linha = self._um("SELECT * FROM pedidos.produto WHERE produto_id=%s", (produto_id,))
         if linha is None:
             return None
@@ -162,11 +164,12 @@ class PostgresRepositorio:
     @traduzir
     def salvar_produto(self, produto):
         self._executar("""
-            INSERT INTO pedidos.produto (produto_id, nome, unidade, tipo_transporte, peso_unitario_kg, evento_em)
+            INSERT INTO pedidos.produto AS atual (produto_id, nome, unidade, tipo_transporte, peso_unitario_kg, evento_em)
             VALUES (%s,%s,%s,%s,%s,%s)
             ON CONFLICT (produto_id) DO UPDATE SET nome=EXCLUDED.nome, unidade=EXCLUDED.unidade,
               tipo_transporte=EXCLUDED.tipo_transporte, peso_unitario_kg=EXCLUDED.peso_unitario_kg,
               evento_em=EXCLUDED.evento_em
+            WHERE EXCLUDED.evento_em > atual.evento_em
         """, (produto["produtoId"], produto["nome"], produto["unidade"], produto["tipoTransporte"],
               produto["pesoUnitarioKg"], produto["timestamp"]))
 
@@ -246,12 +249,16 @@ class PostgresRepositorio:
                        (negociacao_id, fornecimento_id))
 
     @traduzir
-    def listar_pendentes(self, limite, produto_id=None, fornecimento_id=None):
+    def listar_pendentes(self, limite, produto_id=None, fornecimento_id=None, apos=None):
+        momento, negociacao, fornecimento = apos if apos else (None, None, None)
         return [self._pendente(linha) for linha in self._todos("""
             SELECT * FROM pedidos.solicitacao_pendente
             WHERE (%(p)s::text IS NULL OR produto_id=%(p)s) AND (%(f)s::text IS NULL OR fornecimento_id=%(f)s)
+              AND (%(a)s::timestamptz IS NULL OR (recebido_em, negociacao_id, fornecimento_id) >
+                   (%(a)s::timestamptz, %(n)s::text, %(o)s::text))
             ORDER BY recebido_em, negociacao_id, fornecimento_id LIMIT %(l)s
-        """, {"p": produto_id, "f": fornecimento_id, "l": limite})]
+        """, {"p": produto_id, "f": fornecimento_id, "l": limite,
+              "a": momento, "n": negociacao, "o": fornecimento})]
 
     # ------------------------------------------------------------ pedidos
 
@@ -380,13 +387,16 @@ class PostgresRepositorio:
               e["correlationId"], e["recebidoEm"]))
 
     @traduzir
-    def listar_entregas_pendentes(self, pedido_id, limite):
+    def listar_entregas_pendentes(self, pedido_id, limite, apos=None):
+        momento, pedido, entrega = apos if apos else (None, None, None)
         campos = ("pedidoId", "entregaId", "transportadoraId", "entregueEm", "eventId", "correlationId",
                   "recebidoEm")
         return [_linha(linha, campos) for linha in self._todos("""
             SELECT * FROM pedidos.entrega_pendente WHERE (%(p)s::uuid IS NULL OR pedido_id=%(p)s)
+              AND (%(a)s::timestamptz IS NULL OR (recebido_em, pedido_id, entrega_id) >
+                   (%(a)s::timestamptz, %(i)s::uuid, %(e)s::text))
             ORDER BY recebido_em, pedido_id, entrega_id LIMIT %(l)s
-        """, {"p": pedido_id, "l": limite})]
+        """, {"p": pedido_id, "l": limite, "a": momento, "i": pedido, "e": entrega})]
 
     @traduzir
     def remover_entrega_pendente(self, pedido_id, entrega_id):
