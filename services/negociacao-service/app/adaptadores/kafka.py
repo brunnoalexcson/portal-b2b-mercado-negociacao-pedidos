@@ -48,11 +48,16 @@ class Kafka:
                     await produtor.start()
                     async with asyncio.TaskGroup() as grupo:
                         grupo.create_task(self._consumir(produtor))
-                        grupo.create_task(self._publicar_outbox(produtor))
+                        # no corpo do grupo, não em create_task: assim o 3.12 desfaz o próprio cancel() quando o
+                        # consumidor falha, e cancelling() no except abaixo só conta cancelamento externo
+                        await self._publicar_outbox(produtor)
                 finally:
                     self.ultima_verificacao = float("-inf")
                     await produtor.stop()
             except Exception as exc:
+                # um cancelamento externo absorvido no finally do consumidor sairia como ExceptionGroup e o laço seguiria
+                if asyncio.current_task().cancelling():
+                    raise asyncio.CancelledError from exc
                 log.warning("Reiniciando consumidor e publicador Kafka: %s", type(exc).__name__)
                 # broker com falha: a mensagem sem commit volta a ser entregue a cada 5 s
                 await asyncio.sleep(5)
@@ -61,6 +66,9 @@ class Kafka:
         consumidor = AIOKafkaConsumer(
             *self.handlers, bootstrap_servers=self.servidores, group_id=self.grupo,
             enable_auto_commit=False, auto_offset_reset="earliest", request_timeout_ms=5000,
+            # depois que o broker volta, o grupo só aceita o consumidor novo quando o antigo expira; com os 10 s
+            # padrão a prontidão passa dos 10 s do RNF-12 (6 s é o mínimo que o Redpanda aceita por padrão)
+            session_timeout_ms=6000, heartbeat_interval_ms=2000,
         )
         try:
             await consumidor.start()
@@ -85,7 +93,12 @@ class Kafka:
                     continue
                 await self._entregar(consumidor, produtor, mensagem)
         finally:
-            await consumidor.stop()
+            # stop() pode levantar CancelledError e substituir a falha que abortaria o TaskGroup
+            try:
+                await consumidor.stop()
+            except asyncio.CancelledError:
+                # stop() foi interrompido antes de fechar o cliente
+                await consumidor._client.close()
 
     async def _entregar(self, consumidor, produtor, mensagem):
         particao = TopicPartition(mensagem.topic, mensagem.partition)

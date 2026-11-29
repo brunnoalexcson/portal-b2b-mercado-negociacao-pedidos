@@ -1,0 +1,6 @@
+broker indisponivel: health=200; ready=503 (tempo=1.71s)
+broker restabelecido: health=200; ready=200 (tempo=6.61s)
+db indisponivel: health=200; ready=503 (tempo=1.90s)
+db restabelecido: health=200; ready=200 (tempo=0.98s)
+app1 reiniciada: GET /api/v1/negociacoes=200; requisicoes=27; falhas=0
+app2 reiniciada: GET /api/v1/negociacoes=200; requisicoes=32; falhas=0
