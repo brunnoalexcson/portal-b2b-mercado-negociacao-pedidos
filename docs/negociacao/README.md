@@ -4,13 +4,13 @@ Responsável: Caio Almeida Oliveira. Porta `8106`, rotas `/api/v1/negociacoes`, 
 
 O serviço conduz as negociações que o Mercado define: leilões em que compradores disputam o lote de uma ou mais ofertas do mesmo produto, e negociações diretas de preço entre um comprador e um fornecedor. No fim, ele informa o resultado ao Pedidos, que efetiva ou cancela os pedidos temporários criados na abertura, e ao Mercado, que atualiza o saldo das demandas.
 
-## Situação em 28/11/2026
+## Situação em 29/11/2026
 
 | Item | Situação |
 |---|---|
-| Especificação (ESP-NEG-001 v1.7) | No modelo **ERS-LLM v1.2 do QA** (16 RFs, 63 critérios de aceitação em Gherkin, 24 regras, 12 RNFs), alinhada com a ESP-MRC-001 v0.12 e a ESP-PED-001 v2.2; pronta para o gate G1 |
+| Especificação (ESP-NEG-001 v1.7) | No modelo **ERS-LLM v1.2 do QA** (16 RFs, 63 critérios de aceitação em Gherkin, 24 regras, 12 RNFs), alinhada com a ESP-MRC-001 v0.13 e a ESP-PED-001 v2.2; submetida ao gate G1 em [QA#4](https://github.com/AmandaBfa/AED---Processo-e-Artefato-SD-/issues/4) |
 | Contratos de eventos | Schemas JSON e exemplos para os 7 tópicos, validados também contra os schemas do Mercado e do Pedidos |
-| Código (`services/negociacao-service/`) | Implementado em 26/11 (issue #14, partes 1 a 7): negociação direta com propostas, compra imediata e expiração; leilão com reservas, recálculo do lote, lances com sigilo e encerramento com rateio; idempotência HTTP e consumo idempotente com DLT. 190 testes automatizados e 6 de fluxo real na demonstração com duas réplicas, Redpanda e PostgreSQL. Swagger em `/docs` com resumo, exemplo e erros por código em cada rota, e botão Authorize; na demonstração, o emissor de tokens de teste fica em `localhost:18107`. Teste integrado no kit local com o Mercado e o Pedidos aprovado em 28/11 ([relatório](../../services/negociacao-service/validacao/relatorio-integrado.md)); na AWS, depende dos secrets, da migração e do tópico `pedido_temporario_solicitado` |
+| Código (`services/negociacao-service/`) | Implementado em 26/11 (issue #14, partes 1 a 7): negociação direta com propostas, compra imediata e expiração; leilão com reservas, recálculo do lote, lances com sigilo e encerramento com rateio; idempotência HTTP e consumo idempotente com DLT. 190 testes automatizados e 6 de fluxo real na demonstração com duas réplicas, Redpanda e PostgreSQL. Swagger em `/docs` com resumo, exemplo e erros por código em cada rota, e botão Authorize; na demonstração, o emissor de tokens de teste fica em `localhost:18107`, a tela web de teste em `localhost:18108` ([telas](telas/README.md)) e o roteiro automatizado em `./demo/apresentar.sh`. [Validação operacional](../../services/negociacao-service/validacao/relatorio-operacional.md) (queda e retorno do Redpanda e do PostgreSQL em ≤ 10 s e reinício de réplicas) e [teste integrado no kit local](../../services/negociacao-service/validacao/relatorio-integrado.md) com Mercado e Pedidos (caminhos de sucesso e negativos, DLTs vazias) aprovados em 29/11; na AWS, aguarda a Infra ([kit-infra#3](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/3)) |
 | Alinhamento com Mercado e Pedidos | Fechado em 19/11 (INT-NEG-01 a INT-NEG-03); INT-NEG-13 fechada com o Pedidos; IDs com até 64 caracteres no Mercado desde a v0.6 (INT-NEG-12, fechada em 22/11) |
 | Tópicos novos na Infra | `pedido_temporario_solicitado` e os consumidores já pedidos nas issues [#3](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/3) (Pedidos) e [#6](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/6) (Mercado) do kit (INT-NEG-05) |
 
@@ -66,6 +66,7 @@ Não consome eventos do Fornecimento, da Demanda nem do Identity. A autenticaç�
 
 | Grupo | Pendência |
 |---|---|
-| Infra | Atender as issues [#3](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/3) e [#6](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/6) do kit: criar `pedido_temporario_solicitado`, registrar o Negociação como consumidor de `pedido_atualizado` e o Mercado como consumidor de `negociacao_fechada` |
-| Banco de Dados | DDL do schema `negociacao` (tabelas na seção 6 da ESP), `NUMERIC(18,4)` para dinheiro e quantidade decimal |
-| QA | Revisar a ESP no gate G1 |
+| Infra | Atender as issues [#3](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/3) e [#6](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/6) do kit: corrigir a leitura do `/opt/portal-b2b/.env` no script SSM, aplicar as migrações `0001` e `0002` no RDS (`portal_ddl`), criar `pedido_temporario_solicitado`, registrar a Negociação como consumidora de `pedido_atualizado` e o Mercado como consumidor de `negociacao_fechada` (acompanhado na issue [#41](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/41)) |
+| Banco de Dados | Validação do DDL do schema `negociacao` (tabelas na seção 6 da ESP), `NUMERIC(18,4)` para dinheiro e quantidade decimal, enviada em 29/11 (acompanhada na issue [#33](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/33)) |
+| UX/UI | Telas de leilão, negociação direta e lista pedidas em [portal-b2b-UI-UX#8](https://github.com/HugoParzival007/portal-b2b-UI-UX/issues/8), com base nas [imagens da tela de teste](telas/README.md) |
+| QA | Revisar a ESP-NEG-001 v1.7 no gate G1, submetida em [QA#4](https://github.com/AmandaBfa/AED---Processo-e-Artefato-SD-/issues/4) (acompanhada na issue [#30](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/30)) |
