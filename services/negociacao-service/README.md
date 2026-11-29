@@ -61,6 +61,22 @@ docker compose -f compose.demo.yml down -v
 3. Abra [localhost:18106/docs](http://localhost:18106/docs), clique em **Authorize**, cole o token sem a palavra `Bearer` e confirme.
 4. Em cada rota, use **Try it out** e depois **Execute**. Cada status de erro mostra um exemplo por código. Para trocar de perfil, volte em **Authorize**, clique em **Logout** e cole outro token.
 
+## Apresentação em um comando
+
+Sobe a demonstração, espera a prontidão e percorre o roteiro abaixo etapa por etapa, com pausa para conferir no Swagger e no Redpanda Console:
+
+```bash
+./demo/apresentar.sh
+```
+
+Para rodar do início ao fim sem pausa:
+
+```bash
+./demo/apresentar.sh --direto
+```
+
+O script cria as próprias negociações, com sufixo novo (sem relação com execuções do `popular`), e a última etapa espera cerca de 1 minuto pelo `dataFim` do leilão curto (o roteiro manual usa 3 minutos).
+
 ## Roteiro da apresentação
 
 **1. Subir a demo** com o comando da seção anterior.
