@@ -7,14 +7,16 @@ Projeto da disciplina de Sistemas Distribuídos. Este repositório reúne os ser
 | Serviço | Responsabilidade | Situação |
 | --- | --- | --- |
 | [Mercado](docs/mercado/) | Calcular oferta × demanda por produto, mostrar a vitrine pelo menor preço, abrir a negociação direta e iniciar leilões em lote quando a demanda supera a oferta. | Especificação ESP-MRC-001 v0.13 no modelo ERS-LLM do QA, com contratos de eventos. Código em `services/mercado-service/`, com 206 testes, demonstração local e deploy na AWS do kit. |
-| [Negociação/Leilão](docs/negociacao/) | Conduzir os leilões que o Mercado inicia e as negociações diretas e publicar o resultado para Pedidos e Mercado. | Especificação ESP-NEG-001 v1.7 no modelo ERS-LLM do QA, com contratos de eventos. Código em `services/negociacao-service/`, com 190 testes, demonstração local e deploy na AWS do kit. |
-| [Pedidos](docs/pedidos/) | Criar o pedido temporário que reserva o estoque na abertura da negociação, efetivar ou cancelar no fechamento e acompanhar destino, frete e entrega. | Especificação ESP-PED-001 v2.2 no modelo ERS-LLM do QA, com contratos de eventos. Código do primeiro fluxo (v1.1) em `services/pedidos-service/`, a adaptar à v2.2. |
+| [Negociação/Leilão](docs/negociacao/) | Conduzir os leilões que o Mercado inicia e as negociações diretas e publicar o resultado para Pedidos e Mercado. | Especificação ESP-NEG-001 v1.7 no modelo ERS-LLM do QA, com contratos de eventos. Código em `services/negociacao-service/`, com 190 testes, demonstração local, tela web de teste e deploy na AWS do kit. |
+| [Pedidos](docs/pedidos/) | Criar o pedido temporário que reserva o estoque na abertura da negociação, efetivar ou cancelar no fechamento e acompanhar destino, frete e entrega. | Especificação ESP-PED-001 v2.3 no modelo ERS-LLM do QA, com contratos de eventos. Código em `services/pedidos-service/`, com 87 testes, demonstração local e deploy na AWS do kit. |
 
-## Fluxo de Pedidos
+## Fluxo entre Mercado, Negociação e Pedidos
 
-Na abertura de um leilão ou de uma negociação direta, Pedidos cria um pedido temporário, sem comprador, para cada oferta. O `pedido_criado` desse pedido faz o Fornecimento reservar o estoque. No fechamento (`negociacao_fechada`), os pedidos vendidos vão a `VENDA_CONCLUIDA` (baixa do estoque) e os demais a `CANCELADO` (liberação). Depois, o comprador informa o destino, a Logística cota e seleciona o frete, e a entrega encerra o pedido. Detalhes na [visão geral de Pedidos](docs/pedidos/README.md).
+1. **Mercado (`mercado-service`, porta `8105`):** consome eventos de produtos, fornecimentos, estoque e demandas, recalcula o balanço oferta × demanda por produto e expõe a vitrine ordenada pelo menor preço. Quando o comprador escolhe uma oferta, valida a aptidão e o saldo da demanda e publica `modo_negociacao_definido` (`VENDA_DIRETA`, com ou sem `compraImediata`). Quando a demanda supera a oferta, abre sugestão de leilão aos fornecedores, forma o lote com os aceites e publica `leilao_iniciado` (`LEILAO_DIRETO`). Detalhes na [visão geral de Mercado](docs/mercado/README.md).
+2. **Negociação e Leilão (`negociacao-service`, porta `8106`):** abre o leilão (`leilao_iniciado`) ou a negociação direta (`modo_negociacao_definido`) e publica um `pedido_temporario_solicitado` por oferta para reservar o estoque antes da disputa. Acompanha o resultado das reservas via `pedido_atualizado`: no leilão, recalcula o lote se alguma oferta for recusada e libera os lances (`ABERTO`), ou encerra como `DESERTO` se nenhuma confirmar; na compra imediata, fecha sozinha ao confirmar a reserva. Conduz os lances do leilão (com sigilo entre compradores e publicação de `lance_realizado`) e as contrapropostas, aceite, recusa e expiração da direta. No encerramento, publica `negociacao_fechada` com o vencedor e o rateio proporcional ao valor das ofertas (`alocacoes`) para Pedidos e Mercado. Detalhes na [visão geral de Negociação e Leilão](docs/negociacao/README.md).
+3. **Pedidos (`pedidos-service`, porta `8107`):** ao receber `pedido_temporario_solicitado`, cria um pedido temporário (`CRIADO`, sem comprador) para cada oferta e publica `pedido_criado` para o Fornecimento reservar o estoque, repassando o resultado da reserva em `pedido_atualizado`. No fechamento (`negociacao_fechada`), efetiva os pedidos alocados como `VENDA_CONCLUIDA` (baixa do estoque) e cancela os demais (`CANCELADO`, liberação do estoque). Após a venda, recebe o destino de entrega informado pelo comprador (`AGUARDANDO_FRETE`), acompanha a cotação e seleção do frete com a Logística (`FRETE_SELECIONADO`) e conclui na entrega (`ENTREGUE`). Detalhes na [visão geral de Pedidos](docs/pedidos/README.md).
 
-A demonstração do primeiro fluxo (v1.1) roda com FastAPI, PostgreSQL 16, Redpanda, Nginx e duas réplicas de Pedidos. Os eventos de outros serviços e a autenticação vêm de componentes de teste.
+Os três serviços foram validados individualmente (com FastAPI, PostgreSQL 16, Redpanda, Nginx, emissor JWKS e duas réplicas por serviço) e em conjunto no Compose do kit ([relatório do teste integrado](services/negociacao-service/validacao/relatorio-integrado.md)).
 
 ## Estrutura
 
@@ -29,11 +31,13 @@ A demonstração do primeiro fluxo (v1.1) roda com FastAPI, PostgreSQL 16, Redpa
 │   │   ├── README.md
 │   │   ├── requisitos.md
 │   │   ├── contratos/
-│   │   └── adr/
+│   │   ├── adr/
+│   │   └── telas/
 │   └── pedidos/
 │       ├── README.md
 │       ├── requisitos.md
-│       └── contratos/
+│       ├── contratos/
+│       └── integracao/
 └── services/
     ├── mercado-service/
     │   ├── app/
@@ -62,23 +66,31 @@ A demonstração do primeiro fluxo (v1.1) roda com FastAPI, PostgreSQL 16, Redpa
 
 Cada serviço segue a mesma convenção: código em `services/<serviço>-service/` e documentação em `docs/<serviço>/`, com `README.md`, `requisitos.md` (especificação) e `contratos/` (schema e exemplo de cada tópico).
 
-## Executar a demonstração
+## Executar as demonstrações
 
-Com Docker e Compose disponíveis, execute na raiz do repositório:
+Cada serviço possui sua própria stack Docker de demonstração com PostgreSQL 16, Redpanda, emissor de tokens RS256/JWKS, duas réplicas e gateway Nginx:
 
-```powershell
-cd services/pedidos-service
-docker compose -f compose.demo.yml up -d --build gateway
-docker compose -f compose.demo.yml run --build --rm --no-deps teste python -m pytest -q -s
-```
-
-O teste publica uma negociação fechada, verifica a reentrega sem duplicação e consulta o pedido na API. Consulte a [documentação HTTP local](http://localhost:18107/docs) e o [guia de execução e integração](services/pedidos-service/README.md).
+- **Mercado** (`http://localhost:18105/docs` — guia em [`services/mercado-service/README.md`](services/mercado-service/README.md)):
+  ```bash
+  cd services/mercado-service
+  docker compose -f compose.demo.yml up -d --build gateway console
+  docker compose -f compose.demo.yml run --build --rm --no-deps teste
+  ```
+- **Negociação e Leilão** (`http://localhost:18106/docs`, tela web em `http://localhost:18108` e roteiro `./demo/apresentar.sh` — guia em [`services/negociacao-service/README.md`](services/negociacao-service/README.md)):
+  ```bash
+  cd services/negociacao-service
+  docker compose -f compose.demo.yml up -d --build --wait gateway console
+  docker compose -f compose.demo.yml run --build --rm --no-deps teste
+  ```
+- **Pedidos** (`http://localhost:18107/docs` e roteiro `.\apresentar` — guia em [`services/pedidos-service/README.md`](services/pedidos-service/README.md)):
+  ```bash
+  cd services/pedidos-service
+  docker compose -f compose.demo.yml up -d --build gateway console
+  docker compose -f compose.demo.yml run --build --rm --no-deps teste
+  ```
 
 ## Documentação
 
-- [Mercado: visão geral, fronteiras e pendências](docs/mercado/README.md)
-- [Especificação de Mercado (ESP-MRC-001 v0.13, ERS-LLM)](docs/mercado/requisitos.md) e [contratos de eventos](docs/mercado/contratos/)
-- [Negociação e Leilão: visão geral, fronteiras e pendências](docs/negociacao/README.md)
-- [Especificação de Negociação e Leilão (ESP-NEG-001 v1.7, ERS-LLM)](docs/negociacao/requisitos.md) e [contratos de eventos](docs/negociacao/contratos/)
-- [Pedidos: visão geral, fronteiras e pendências](docs/pedidos/README.md)
-- [Especificação de Pedidos (ESP-PED-001 v2.2, ERS-LLM)](docs/pedidos/requisitos.md) e [contratos de eventos](docs/pedidos/contratos/)
+- [Mercado: visão geral, fronteiras e pendências](docs/mercado/README.md) — [ESP-MRC-001 v0.13](docs/mercado/requisitos.md), [contratos de eventos](docs/mercado/contratos/) e [guia de execução](services/mercado-service/README.md)
+- [Negociação e Leilão: visão geral, fronteiras e pendências](docs/negociacao/README.md) — [ESP-NEG-001 v1.7](docs/negociacao/requisitos.md), [contratos de eventos](docs/negociacao/contratos/), [ADRs](docs/negociacao/adr/), [guia de execução](services/negociacao-service/README.md), [validação operacional](services/negociacao-service/validacao/relatorio-operacional.md) e [teste integrado no kit](services/negociacao-service/validacao/relatorio-integrado.md)
+- [Pedidos: visão geral, fronteiras e pendências](docs/pedidos/README.md) — [ESP-PED-001 v2.3](docs/pedidos/requisitos.md), [contratos de eventos](docs/pedidos/contratos/) e [guia de execução](services/pedidos-service/README.md)
