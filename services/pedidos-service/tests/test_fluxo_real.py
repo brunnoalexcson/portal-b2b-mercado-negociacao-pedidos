@@ -28,6 +28,7 @@ async def _fluxo():
             assert (await cliente.get(api)).status_code == 401
             lista = (await cliente.get(api, params={"negociacaoId": negociacao}, headers=comprador)).json()
             assert lista["total"] == 2
+            assert all(item["produtoNome"] == "Milho em grão" for item in lista["items"])
             assert (await cliente.get(api, params={"negociacaoId": negociacao}, headers=suporte)).json()["total"] == 3
             assert (await cliente.get(f"{api}/{p[3]}", headers=comprador)).status_code == 404
             assert (await cliente.get(f"{api}/{p[1]}", headers=fornecedor)).json()["status"] == "VENDA_CONCLUIDA"

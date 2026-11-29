@@ -344,7 +344,8 @@ def detalhe(p):
 
 def item_lista(p):
     return {"pedidoId": p["pedidoId"], "negociacaoId": p["negociacaoId"], "fornecimentoId": p["fornecimentoId"],
-            "compradorId": p["compradorId"], "fornecedorId": p["fornecedorId"], "status": p["status"],
+            "compradorId": p["compradorId"], "fornecedorId": p["fornecedorId"], "produtoNome": p["produtoNome"],
+            "status": p["status"],
             "valorTotal": dinheiro(p["valorTotal"]), "criadoEm": instante_txt(p["criadoEm"])}
 
 

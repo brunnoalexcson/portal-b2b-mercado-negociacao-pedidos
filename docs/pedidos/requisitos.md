@@ -5,11 +5,11 @@
 | Campo | Valor |
 |---|---|
 | Identificador | ESP-PED-001 |
-| Versão | 2.2 |
-| Status | Em revisão (conteúdo aprovado pelo autor em 2026-11-19 e atualizado em 2026-11-23; aguarda o gate G1 do QA) |
+| Versão | 2.3 |
+| Status | Em revisão (conteúdo aprovado pelo autor em 2026-11-19, atualizado em 2026-11-23 e com ajuste de integração UX autorizado em 2026-11-29; aguarda o gate G1 do QA) |
 | Serviço / Bounded context | `pedidos-service` (Portal B2B Distribuído): Pedidos. Porta `8107`, rotas `/api/v1/pedidos`, schema PostgreSQL `pedidos`, role `svc_pedidos` |
 | Autores (PO / Dev / QA) | PO e Dev: Daniel Junio (grupo Mercado, Negociação/Leilão e Pedidos). QA: Grupo de Teste e Qualidade (revisão no gate G1) |
-| Data | 2026-11-23 |
+| Data | 2026-11-29 |
 | Documentos relacionados | Diagrama "Arquitetura do Portal B2B Distribuído"; ESP-NEG-001 v1.3 (`docs/negociacao/requisitos.md`, branch `main`); ESP-MRC-001 v0.5 (`docs/mercado/requisitos.md`, revisão `5c8e8a2`); contratos de eventos em `docs/pedidos/contratos/`; kit de Infraestrutura (`CONTRACTS.md`, revisão `630515c`); contrato de eventos v2.0 do Fornecimento (revisão `56da541`); ESP-LOG-001 v1.4 da Logística (revisão `4758182`, resposta na issue ArrozbR/portal-b2b-logistica-transporte#1); ESP-FRN-001 e ESP-PRD-001 do Fornecimento e Produtos; Identity-Service (revisão `a763ed5`, `Docs/Alinhamento-Respostas-Equipes.md` §3.4, resposta na issue Matheus-Allvz/Identity-Service#27); DR-BD-002 v1.0; modelo ERS-LLM v1.2 do QA (revisão `efc05b6`). |
 
 ## 1. Diretivas para a LLM geradora
@@ -359,10 +359,12 @@ Respostas de negócio em JSON, camelCase. O FastAPI não pode validar o corpo ne
 
 #### API-04 — Listar pedidos
 
-Cada item: `pedidoId`, `negociacaoId`, `fornecimentoId`, `compradorId`, `fornecedorId`, `status`, `valorTotal`, `criadoEm`.
+Cada item: `pedidoId`, `negociacaoId`, `fornecimentoId`, `compradorId`, `fornecedorId`, `produtoNome`, `status`, `valorTotal`, `criadoEm`.
+
+`produtoNome` é o snapshot gravado na criação do pedido, igual ao da API-05. A inclusão na v2.3 é aditiva: filtros, paginação e autorização permanecem iguais. Atualizar o catálogo não altera o nome de pedidos já criados. `valorTotal` contém somente o valor dos produtos, sem somar `frete.preco`; a API não determina cobrança nem responsável pelo pagamento do frete. Nomes de empresas não fazem parte das API-04 e API-05.
 
 ```json
-{"items":[{"pedidoId":"32000000-0000-4000-8000-000000000001","negociacaoId":"31000000-0000-4000-8000-000000000001","fornecimentoId":"34000000-0000-4000-8000-000000000001","compradorId":null,"fornecedorId":"a1000000-0000-4000-8000-000000000001","status":"CRIADO","valorTotal":600.00,"criadoEm":"2026-11-20T12:00:00.000Z"}],"page":1,"size":10,"total":1}
+{"items":[{"pedidoId":"32000000-0000-4000-8000-000000000001","negociacaoId":"31000000-0000-4000-8000-000000000001","fornecimentoId":"34000000-0000-4000-8000-000000000001","compradorId":null,"fornecedorId":"a1000000-0000-4000-8000-000000000001","produtoNome":"Milho em grão","status":"CRIADO","valorTotal":600.00,"criadoEm":"2026-11-20T12:00:00.000Z"}],"page":1,"size":10,"total":1}
 ```
 
 #### API-05 — Detalhe do pedido
@@ -1148,6 +1150,8 @@ Pré-conferência do autor antes do gate G1; o QA confirma ou desmarca cada item
 - [x] Comentários `# DECISÃO:` da última geração (se houver) analisados e incorporados como regra (a geração do primeiro fluxo, v1.1, não usou o modelo ERS-LLM).
 
 ## 15. Histórico de versões
+
+Atualização v2.3 (2026-11-29, Daniel Junio): inclusão aditiva de `produtoNome` na API-04 solicitada por UX nas issues #1 e #2. Nome obtido do snapshot já persistido, sem migração, mudança de eventos ou nova dependência síncrona. Contrato financeiro esclarecido: `valorTotal` não inclui frete e não determina seu pagador. Guia de integração em `docs/pedidos/integracao/ux.md`.
 
 | Versão | Data | Autor | Mudança |
 |---|---|---|---|

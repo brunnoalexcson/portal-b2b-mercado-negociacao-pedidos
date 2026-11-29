@@ -2,6 +2,8 @@
 
 Responsável: Daniel Junio. Porta `8107`, rotas `/api/v1/pedidos`, schema PostgreSQL `pedidos`, role `svc_pedidos`.
 
+Atualização de 29/11/2026: a ESP-PED-001 v2.3 acrescenta `produtoNome` à listagem, sem mudar eventos ou schema. O [guia de integração com UX](integracao/ux.md) considera a base `projeto-final/`, branch `projeto-final`. Os registros datados abaixo preservam o histórico do projeto.
+
 O serviço registra o pedido que bloqueia o estoque de uma oferta durante a negociação e acompanha esse pedido até a entrega. Quando um leilão ou uma negociação direta abre, nasce um **pedido temporário, sem comprador**, para cada oferta. Esse pedido reserva o estoque no Fornecimento. No fechamento, Pedidos efetiva os pedidos vendidos (`VENDA_CONCLUIDA`, com comprador e valor rateado) e cancela os demais. Depois da venda, o comprador informa o destino, a Logística cota e seleciona o frete, e a entrega encerra o pedido.
 
 ## Situação em 19/11/2026

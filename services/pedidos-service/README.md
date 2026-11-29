@@ -1,6 +1,8 @@
 # Pedidos do Portal B2B
 
-Implementação da [ESP-PED-001 v2.2](../../docs/pedidos/requisitos.md). Para cada oferta de uma negociação aberta, o serviço cria um pedido temporário, sem comprador, e acompanha a reserva no Fornecimento. No fechamento, conclui a venda dos pedidos alocados e cancela os demais. Depois, o comprador informa o destino, e os eventos da Logística levam o pedido até `ENTREGUE`.
+Implementação da [ESP-PED-001 v2.3](../../docs/pedidos/requisitos.md). Para cada oferta de uma negociação aberta, o serviço cria um pedido temporário, sem comprador, e acompanha a reserva no Fornecimento. No fechamento, conclui a venda dos pedidos alocados e cancela os demais. Depois, o comprador informa o destino, e os eventos da Logística levam o pedido até `ENTREGUE`.
+
+A API de listagem inclui `produtoNome`, preservando o nome gravado no pedido. O [guia para UX](../../docs/pedidos/integracao/ux.md) descreve o contrato, o token real, os nomes das empresas e a apresentação separada do frete.
 
 | Item | Onde |
 |---|---|
