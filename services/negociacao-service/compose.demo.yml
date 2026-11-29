@@ -139,6 +139,20 @@ services:
     depends_on:
       - gateway
 
+  portal:
+    # tela de teste da demonstração, em localhost:18108
+    profiles: ["demo"]
+    build: *build-teste
+    environment:
+      PYTHONPATH: /srv/negociacao
+    volumes:
+      - ./demo:/srv/negociacao/demo:ro
+    command: ["uvicorn", "demo.portal:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${NEGOCIACAO_PORTAL_PORT:-18108}:8000"
+    depends_on:
+      - gateway
+
   teste:
     profiles: ["teste"]
     build: *build-teste

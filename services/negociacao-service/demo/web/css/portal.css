@@ -1,0 +1,10 @@
+/* Ajustes desta tela sobre o app.css da UX/UI. Só o que o mock deles não tem. */
+.proposal-data { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid-main-aside > .stack > .card { margin-bottom: var(--s5); }
+/* item do menu ainda sem tela */
+span.nav-item.is-out { cursor: default; }
+span.nav-item.is-out:hover { background: none; }
+.nowrap { white-space: nowrap; }
+.bid-form { margin-top: var(--s3); }
+.clickable-id { font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) { .proposal-data { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
