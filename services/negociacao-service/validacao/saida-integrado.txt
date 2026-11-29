@@ -49,3 +49,90 @@ $ rpk topic describe <dlt> -p   (soma das marcas d'água, depois de todas as rod
 mercado.dlt: 0
 negociacao.dlt: 0
 pedidos.dlt: 0
+
+---
+
+Segunda rodada (caminhos negativos) em 29/11/2026 (UTC), cenários 013bc8 e e6c045.
+
+$ docker compose run --rm mercado-migrate
+exit=0
+$ docker compose run --rm negociacao-migrate
+exit=0
+$ docker compose run --rm pedidos-migrate
+exit=0
+
+$ psql: versao das migracoes
+mercado 0002
+negociacao 0002
+pedidos 0002
+
+$ GET /health/ready nas seis réplicas
+http://app1-mercado:8105/health/ready 200 {"status": "ready"}
+http://app2-mercado:8105/health/ready 200 {"status": "ready"}
+http://app1-negociacao:8106/health/ready 200 {"status": "READY", "service": "negociacao-service"}
+http://app2-negociacao:8106/health/ready 200 {"status": "READY", "service": "negociacao-service"}
+http://app1-pedidos:8107/health/ready 200 {"status": "ready"}
+http://app2-pedidos:8107/health/ready 200 {"status": "ready"}
+
+$ python roteiro_integrado.py recusada
+Cenário 013bc8: produto, ofertas X (8.00 x 60) e Y (7.50 x 40), demandas A (50) e B (80)
+
+1. Reserva recusada na direta: Comprador A abre no Mercado (demanda A, oferta Y, 10)
+  ok  POST /mercado/negociacoes → 201
+  Mercado na abertura: saldo 50.00, emNegociacao 10.00, saldoNegociavel 40.00
+  Pedidos: pedido 502c90fe-5e5e-43b5-961f-ddc6ad2d6f71 CRIADO, reserva PENDENTE
+  Fornecimento recusou a reserva → Pedidos: CANCELADO (RECUSADA, ESTOQUE_INSUFICIENTE) → Negociação: RECUSADO (RECUSADA)
+  Mercado: negociação SEM_ACORDO; demanda A: saldo 50.00, emNegociacao 0.00, saldoNegociavel 50.00
+
+RECUSADA OK
+
+$ python roteiro_integrado.py leilao-recusa
+
+2. Leilão com uma oferta recusada (cenário 013bc8)
+  Sugestão b97e09e3-2e6b-4c13-a0a0-8ea198b00fda: ABERTA, excesso 30.00
+  ok  POST /mercado/sugestoes-leilao/b97e09e3-2e6b-4c13-a0a0-8ea198b00fda/aceites → 201
+  ok  POST /mercado/sugestoes-leilao/b97e09e3-2e6b-4c13-a0a0-8ea198b00fda/aceites → 201
+  Aceites: CONVERTIDA, leilão 21c8639b-77be-432e-932c-603111fdb450
+  Antes das reservas: AGUARDANDO_RESERVAS, qtd 100.00, precoInicial 780.00, incremento 7.80, ofertas [('oferta-x-013bc8', Decimal('0.6154'), 'PENDENTE'), ('oferta-y-013bc8', Decimal('0.3846'), 'PENDENTE')]
+  Pedidos oferta Y: CANCELADO (RECUSADA, ESTOQUE_INSUFICIENTE)
+  Recálculo antes dos lances: ABERTO, qtd 60.00, precoInicial 480.00, incremento 4.80, acoes ['DAR_LANCE']
+  Ofertas no leilão: [('oferta-x-013bc8', Decimal('1.0000'), 'CONFIRMADA'), ('oferta-y-013bc8', Decimal('0.3846'), 'RECUSADA')]
+
+LEILÃO COM RECUSA OK
+
+$ python roteiro_integrado.py leilao-sem-lance
+
+3. Leilão sem lance com as 2 reservas confirmadas (cenário e6c045)
+  Sugestão 9b455466-1da3-41a6-b5d2-9216787acb8a: ABERTA, excesso 30.00
+  ok  POST /mercado/sugestoes-leilao/9b455466-1da3-41a6-b5d2-9216787acb8a/aceites → 201
+  ok  POST /mercado/sugestoes-leilao/9b455466-1da3-41a6-b5d2-9216787acb8a/aceites → 201
+  Aceites: CONVERTIDA, leilão 1bd88969-2c10-4cc2-bb4e-53978d8de5fd
+  Reservas confirmadas: ABERTO, qtd 100.00, ofertas [('oferta-x-e6c045', 'CONFIRMADA'), ('oferta-y-e6c045', 'CONFIRMADA')]
+
+LEILÃO SEM LANCE ABERTO: encerra em 2026-11-29T16:34:08.062Z
+
+$ psql: UPDATE negociacao.processo_negociacao SET data_fim = now() + interval '5 seconds' WHERE id = '1bd88969-2c10-4cc2-bb4e-53978d8de5fd'
+UPDATE 1
+
+$ python roteiro_integrado.py deserto
+
+4. Encerramento sem lance: DESERTO, comprador None, melhorLance None, totalLances 0
+  Pedidos cancelados: X=(CANCELADO, ENCERRADA, NEGOCIACAO_SEM_VENDA), Y=(CANCELADO, ENCERRADA, NEGOCIACAO_SEM_VENDA)
+  Mercado: leilão SEM_ACORDO; demanda A saldo 50.00 (AGUARDANDO), demanda B saldo 80.00 (AGUARDANDO)
+
+DESERTO OK
+
+$ rpk topic describe mercado.dlt -p
+PARTITION  LEADER  EPOCH  REPLICAS  LOG-START-OFFSET  HIGH-WATERMARK
+0          0       1      [0 1 2]   0                 0
+mercado.dlt: 0
+
+$ rpk topic describe negociacao.dlt -p
+PARTITION  LEADER  EPOCH  REPLICAS  LOG-START-OFFSET  HIGH-WATERMARK
+0          0       1      [0 1 2]   0                 0
+negociacao.dlt: 0
+
+$ rpk topic describe pedidos.dlt -p
+PARTITION  LEADER  EPOCH  REPLICAS  LOG-START-OFFSET  HIGH-WATERMARK
+0          1       1      [0 1 2]   0                 0
+pedidos.dlt: 0

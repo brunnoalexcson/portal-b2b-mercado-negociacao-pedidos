@@ -1,5 +1,6 @@
 """Teste integrado local: Mercado, Negociação e Pedidos reais no kit. Faz o papel de Produtos, Fornecimento e
-Demanda (eventos) e das empresas (HTTP). Uso: python roteiro_integrado.py direta | leilao | fechar
+Demanda (eventos) e das empresas (HTTP).
+Uso: python roteiro_integrado.py direta | leilao | fechar | recusada | leilao-recusa | leilao-sem-lance | deserto
 Roda dentro da rede portal-net, com a pasta desta validação montada em /integ (ver relatorio-integrado.md)."""
 import asyncio
 import json
@@ -99,6 +100,14 @@ def reservar(e, pedidos_):
             "pedidoId": p["pedidoId"], "atualizadoEm": agora()}))
     publicar(*eventos)
     ESTADO.write_text(json.dumps(e))
+
+
+def recusar(p):
+    """Faz o papel do Fornecimento: recusa a reserva do pedido temporário por estoque insuficiente."""
+    publicar(evento("reserva_estoque_recusada", "fornecimentos-service", p["pedidoId"], {
+        "pedidoId": p["pedidoId"], "fornecimentoId": p["fornecimentoId"],
+        "quantidadeSolicitada": D(str(p["quantidade"])), "quantidadeDisponivel": D("0.00"),
+        "motivo": "ESTOQUE_INSUFICIENTE", "recusadoEm": agora()}))
 
 
 def cenario():
@@ -230,4 +239,152 @@ def fechar():
     print("\nLEILÃO OK" if total == D(e["valor"]) else "\nFALHOU: soma do rateio diferente do lance")
 
 
-{"direta": direta, "leilao": leilao, "fechar": fechar}[sys.argv[1]]()
+def recusada():
+    e = cenario()
+    ca, fy = token(e["ca"], "BUYER"), token(e["fy"], "SUPPLIER")
+    print(f"Cenário {e['s']}: produto, ofertas X (8.00 x 60) e Y (7.50 x 40), demandas A (50) e B (80)")
+    esperar("o Mercado ver as duas ofertas", lambda: len((get(f"{MERCADO}/produtos/{e['produto']}/ofertas", ca,
+                                                              demandaId=e["da"]) or {}).get("items", [])) == 2)
+
+    print("\n1. Reserva recusada na direta: Comprador A abre no Mercado (demanda A, oferta Y, 10)")
+    d = chamar("POST", f"{MERCADO}/negociacoes", ca, {"demandaId": e["da"], "fornecimentoId": e["ofy"],
+                                                      "quantidade": 10, "compraImediata": False}, 201)["negociacaoId"]
+    da_antes = get(f"{MERCADO}/demandas/{e['da']}", ca)
+    print(f"  Mercado na abertura: saldo {da_antes['saldo']}, emNegociacao {da_antes['emNegociacao']}, "
+          f"saldoNegociavel {da_antes['saldoNegociavel']}")
+    esperar("a Negociação abrir a direta", lambda: get(f"{NEGOCIACAO}/negociacoes/{d}", ca))
+    ped = esperar("o Pedidos criar o pedido temporário", pedidos_da(d, fy))[0]
+    print(f"  Pedidos: pedido {ped['pedidoId']} {ped['status']}, reserva {ped['reservaSituacao']}")
+    recusar(ped)
+    cancelado = esperar("o Pedidos cancelar pela recusa da reserva",
+                        pedidos_da(d, fy, status="CANCELADO"))[0]
+    neg = esperar("a Negociação recusar a direta",
+                  lambda: (lambda x: x if x and x["status"] == "RECUSADO" else None)(
+                      get(f"{NEGOCIACAO}/negociacoes/{d}", ca)))
+    m = esperar("o Mercado devolver o saldo da demanda",
+                lambda: (lambda x: x if x and x.get("situacao") == "SEM_ACORDO" else None)(
+                    get(f"{MERCADO}/negociacoes/{d}", ca)))
+    da_depois = get(f"{MERCADO}/demandas/{e['da']}", ca)
+    print(f"  Fornecimento recusou a reserva → Pedidos: {cancelado['status']} ({cancelado['reservaSituacao']}, "
+          f"{cancelado.get('motivoCancelamento')}) → Negociação: {neg['status']} ({neg['reservaSituacao']})")
+    print(f"  Mercado: negociação {m['situacao']}; demanda A: saldo {da_depois['saldo']}, "
+          f"emNegociacao {da_depois['emNegociacao']}, saldoNegociavel {da_depois['saldoNegociavel']}")
+    if (da_antes["emNegociacao"], da_antes["saldoNegociavel"],
+            cancelado["reservaSituacao"], cancelado.get("motivoCancelamento"), neg["reservaSituacao"],
+            da_depois["saldo"], da_depois["emNegociacao"], da_depois["saldoNegociavel"]) != (
+            D("10.00"), D("40.00"), "RECUSADA", "ESTOQUE_INSUFICIENTE", "RECUSADA",
+            D("50.00"), D("0.00"), D("50.00")):
+        raise SystemExit("FALHOU: estado final da direta recusada divergente")
+    ESTADO.write_text(json.dumps(e))
+    print("\nRECUSADA OK")
+
+
+def leilao_recusa():
+    e = json.loads(ESTADO.read_text())
+    ca = token(e["ca"], "BUYER")
+    fx, fy = token(e["fx"], "SUPPLIER"), token(e["fy"], "SUPPLIER")
+    print(f"\n2. Leilão com uma oferta recusada (cenário {e['s']})")
+    sug = esperar("a sugestão de leilão", lambda: next(
+        (x for x in (get(f"{MERCADO}/sugestoes-leilao", fx) or {}).get("items", [])
+         if x.get("produtoId") == e["produto"]), None))
+    print(f"  Sugestão {sug['sugestaoId']}: {sug.get('situacao')}, excesso {sug.get('excessoDemanda')}")
+    chamar("POST", f"{MERCADO}/sugestoes-leilao/{sug['sugestaoId']}/aceites", fx,
+           {"fornecimentoId": e["ofx"], "quantidade": 60, "duracaoLeilaoHoras": 1}, 201)
+    r = chamar("POST", f"{MERCADO}/sugestoes-leilao/{sug['sugestaoId']}/aceites", fy,
+               {"fornecimentoId": e["ofy"], "quantidade": 40}, 201)
+    lid = r.get("negociacaoId")
+    print(f"  Aceites: {r.get('situacao')}, leilão {lid}")
+    neg = esperar("a Negociação abrir o leilão", lambda: get(f"{NEGOCIACAO}/negociacoes/{lid}", ca))
+    print(f"  Antes das reservas: {neg['status']}, qtd {neg['quantidadeTotal']}, precoInicial {neg['precoInicial']}, "
+          f"incremento {neg['incrementoMinimo']}, ofertas "
+          f"{[(o['fornecimentoId'], o['participacao'], o['situacao']) for o in neg['ofertas']]}")
+    ped_x = esperar("o pedido temporário da oferta X", pedidos_da(lid, fx, minimo=1))
+    ped_y = esperar("o pedido temporário da oferta Y", pedidos_da(lid, fy, minimo=1))
+    reservar(e, ped_x)
+    recusar(ped_y[0])
+    canc_y = esperar("o Pedidos cancelar o pedido da oferta Y", pedidos_da(lid, fy, status="CANCELADO"))[0]
+    neg = esperar("o leilão abrir com o lote recalculado",
+                  lambda: (lambda x: x if x and x["status"] == "ABERTO" else None)(
+                      get(f"{NEGOCIACAO}/negociacoes/{lid}", ca)))
+    ofertas = {o["fornecimentoId"]: o for o in neg["ofertas"]}
+    print(f"  Pedidos oferta Y: {canc_y['status']} ({canc_y['reservaSituacao']}, {canc_y.get('motivoCancelamento')})")
+    print(f"  Recálculo antes dos lances: {neg['status']}, qtd {neg['quantidadeTotal']}, "
+          f"precoInicial {neg['precoInicial']}, incremento {neg['incrementoMinimo']}, acoes {neg['acoesPermitidas']}")
+    print(f"  Ofertas no leilão: {[(o['fornecimentoId'], o['participacao'], o['situacao']) for o in neg['ofertas']]}")
+    if (canc_y["reservaSituacao"], canc_y.get("motivoCancelamento"),
+            neg["quantidadeTotal"], neg["precoInicial"], neg["incrementoMinimo"],
+            ofertas[e["ofx"]]["situacao"], ofertas[e["ofx"]]["participacao"],
+            ofertas[e["ofy"]]["situacao"]) != ("RECUSADA", "ESTOQUE_INSUFICIENTE",
+                                               D("60.00"), D("480.00"), D("4.80"), "CONFIRMADA", D("1.0000"), "RECUSADA"):
+        raise SystemExit("FALHOU: recálculo do lote divergente")
+    print("\nLEILÃO COM RECUSA OK")
+
+
+def leilao_sem_lance():
+    e = cenario()
+    ca = token(e["ca"], "BUYER")
+    fx, fy = token(e["fx"], "SUPPLIER"), token(e["fy"], "SUPPLIER")
+    print(f"\n3. Leilão sem lance com as 2 reservas confirmadas (cenário {e['s']})")
+    esperar("o Mercado ver as duas ofertas", lambda: len((get(f"{MERCADO}/produtos/{e['produto']}/ofertas", ca,
+                                                              demandaId=e["da"]) or {}).get("items", [])) == 2)
+    sug = esperar("a sugestão de leilão", lambda: next(
+        (x for x in (get(f"{MERCADO}/sugestoes-leilao", fx) or {}).get("items", [])
+         if x.get("produtoId") == e["produto"]), None))
+    print(f"  Sugestão {sug['sugestaoId']}: {sug.get('situacao')}, excesso {sug.get('excessoDemanda')}")
+    chamar("POST", f"{MERCADO}/sugestoes-leilao/{sug['sugestaoId']}/aceites", fx,
+           {"fornecimentoId": e["ofx"], "quantidade": 60, "duracaoLeilaoHoras": 1}, 201)
+    r = chamar("POST", f"{MERCADO}/sugestoes-leilao/{sug['sugestaoId']}/aceites", fy,
+               {"fornecimentoId": e["ofy"], "quantidade": 40}, 201)
+    lid = r.get("negociacaoId")
+    print(f"  Aceites: {r.get('situacao')}, leilão {lid}")
+    esperar("a Negociação abrir o leilão", lambda: get(f"{NEGOCIACAO}/negociacoes/{lid}", ca))
+    ped = esperar("o pedido temporário da oferta X", pedidos_da(lid, fx, minimo=1)) + \
+        esperar("o pedido temporário da oferta Y", pedidos_da(lid, fy, minimo=1))
+    reservar(e, ped)
+    neg = esperar("o leilão abrir com as 2 reservas confirmadas",
+                  lambda: (lambda x: x if x and x["status"] == "ABERTO" else None)(
+                      get(f"{NEGOCIACAO}/negociacoes/{lid}", ca)))
+    print(f"  Reservas confirmadas: {neg['status']}, qtd {neg['quantidadeTotal']}, "
+          f"ofertas {[(o['fornecimentoId'], o['situacao']) for o in neg['ofertas']]}")
+    e.update(leilao=lid, dataFim=neg["dataFim"])
+    ESTADO.write_text(json.dumps(e))
+    print(f"\nLEILÃO SEM LANCE ABERTO: encerra em {neg['dataFim']}")
+
+
+def deserto():
+    e = json.loads(ESTADO.read_text())
+    lid, ca, cb = e["leilao"], token(e["ca"], "BUYER"), token(e["cb"], "BUYER")
+    fx, fy = token(e["fx"], "SUPPLIER"), token(e["fy"], "SUPPLIER")
+    neg = esperar("o encerramento do leilão sem lances",
+                  lambda: (lambda x: x if x and x["status"] != "ABERTO" else None)(
+                      get(f"{NEGOCIACAO}/negociacoes/{lid}", ca)), 120)
+    print(f"\n4. Encerramento sem lance: {neg['status']}, comprador {neg['compradorId']}, "
+          f"melhorLance {neg['melhorLance']}, totalLances {neg['totalLances']}")
+    canc_x = esperar("o Pedidos cancelar o pedido temporário da oferta X",
+                     pedidos_da(lid, fx, status="CANCELADO"))[0]
+    canc_y = esperar("o Pedidos cancelar o pedido temporário da oferta Y",
+                     pedidos_da(lid, fy, status="CANCELADO"))[0]
+    print(f"  Pedidos cancelados: X=({canc_x['status']}, {canc_x['reservaSituacao']}, "
+          f"{canc_x.get('motivoCancelamento')}), Y=({canc_y['status']}, {canc_y['reservaSituacao']}, "
+          f"{canc_y.get('motivoCancelamento')})")
+    m = esperar("o Mercado registrar o leilão sem acordo",
+                lambda: (lambda x: x if x and x.get("situacao") != "ABERTA" else None)(
+                    get(f"{MERCADO}/negociacoes/{lid}", ca)))
+    da, db = get(f"{MERCADO}/demandas/{e['da']}", ca), get(f"{MERCADO}/demandas/{e['db']}", cb)
+    print(f"  Mercado: leilão {m.get('situacao')}; demanda A saldo {da['saldo']} ({da['situacao']}), "
+          f"demanda B saldo {db['saldo']} ({db['situacao']})")
+    if (neg["status"], neg["compradorId"], neg["melhorLance"], neg["totalLances"],
+            canc_x["status"], canc_x["reservaSituacao"], canc_x.get("motivoCancelamento"),
+            canc_y["status"], canc_y["reservaSituacao"], canc_y.get("motivoCancelamento"),
+            m.get("situacao"), da["saldo"], db["saldo"]) != (
+            "DESERTO", None, None, 0,
+            "CANCELADO", "ENCERRADA", "NEGOCIACAO_SEM_VENDA",
+            "CANCELADO", "ENCERRADA", "NEGOCIACAO_SEM_VENDA",
+            "SEM_ACORDO", D("50.00"), D("80.00")):
+        raise SystemExit("FALHOU: estado final do leilão deserto divergente")
+    print("\nDESERTO OK")
+
+
+{"direta": direta, "leilao": leilao, "fechar": fechar,
+ "recusada": recusada, "leilao-recusa": leilao_recusa,
+ "leilao-sem-lance": leilao_sem_lance, "deserto": deserto}[sys.argv[1]]()
