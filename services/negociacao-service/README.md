@@ -49,6 +49,22 @@ docker compose -f compose.demo.yml stop
 docker compose -f compose.demo.yml down -v
 ```
 
+## Tela de teste
+
+Uma página web para ver o serviço funcionando, no design do grupo de UX/UI. Só existe na demonstração.
+
+```bash
+docker compose -f compose.demo.yml up -d --build --wait portal console
+```
+
+Abra [localhost:18108](http://localhost:18108). Escolha o perfil no topo (Comprador A ou B, Fornecedor X das vendas diretas, Fornecedor A do leilão). Em **Controles do demo** ficam as ações dos outros serviços: o Mercado abrir uma negociação e o Pedidos responder a reserva.
+
+- Servidor: `demo/portal.py`. Página: `demo/web/`.
+- `demo/web/css/app.css` é cópia do `projeto-final` do repositório de UX/UI (revisão `dd56aa5`); os ajustes ficam em `portal.css`.
+- Não há login: o servidor pede ao emissor de testes um token do perfil escolhido.
+
+Imagens das telas: [`docs/negociacao/telas`](../../docs/negociacao/telas/README.md).
+
 ## Consultar e simular erros pelo Swagger
 
 1. Rode o `popular` (passo 2 do roteiro abaixo) e anote o sufixo das empresas que ele imprime.

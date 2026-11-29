@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Negociações · Portal B2B (demo)</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/portal.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="topbar">
+    <button type="button" id="menu-toggle" class="btn-icon menu-toggle" aria-controls="sidebar" aria-expanded="false"><span aria-hidden="true">☰</span><span class="sr-only">Abrir menu</span></button>
+    <a class="brand" href="#/negociacoes" aria-label="Portal B2B (demonstração) - Negociações"><span class="brand-mark" aria-hidden="true">B2B</span><span class="brand-name">Portal B2B</span></a>
+    <div class="topbar-tools">
+      <div class="profile-switch">
+        <label for="perfil">Perfil demo <span class="muted">(sem login)</span></label>
+        <select id="perfil">
+          <option value="comprador-a">Comprador A</option>
+          <option value="comprador-b">Comprador B</option>
+          <option value="fornecedor-x">Fornecedor X (venda direta)</option>
+          <option value="fornecedor-a">Fornecedor A (leilão)</option>
+        </select>
+      </div>
+      <span class="user-chip"><span class="avatar" id="avatar" aria-hidden="true"></span><span class="user-text"><span class="user-name" id="user-name"></span><span class="user-role" id="user-role"></span></span></span>
+      <button type="button" id="btn-demo" class="btn btn-secondary btn-sm">Controles do demo</button>
+    </div>
+  </header>
+  <div class="layout">
+    <aside id="sidebar" class="sidebar" aria-label="Menu principal">
+      <div class="sidebar-head"><span>Menu</span><button type="button" id="nav-close" class="btn btn-ghost btn-sm">Fechar menu</button></div>
+      <nav aria-label="Navegação principal">
+        <ul class="nav-list">
+          <li><span class="nav-item is-out"><span class="nav-icon" aria-hidden="true">⌂</span>Visão geral</span></li>
+          <li><span class="nav-item is-out"><span class="nav-icon" aria-hidden="true">◇</span>Produtos</span></li>
+          <li><span class="nav-item is-out"><span class="nav-icon" aria-hidden="true">▣</span>Fornecimentos</span></li>
+          <li><span class="nav-item is-out"><span class="nav-icon" aria-hidden="true">▤</span>Demandas</span></li>
+          <li><a class="nav-item is-active" href="#/negociacoes" aria-current="page"><span class="nav-icon" aria-hidden="true">⇄</span>Negociações</a></li>
+          <li><span class="nav-item is-out"><span class="nav-icon" aria-hidden="true">☰</span>Pedidos</span></li>
+          <li><span class="nav-item is-out"><span class="nav-icon" aria-hidden="true">⛟</span>Fretes</span></li>
+          <li><span class="nav-item is-out"><span class="nav-icon" aria-hidden="true">▦</span>Empresas</span></li>
+        </ul>
+      </nav>
+    </aside>
+    <div id="nav-overlay" class="nav-overlay" aria-hidden="true"></div>
+    <div class="app-main">
+      <p class="demo-banner" role="note"><strong>DEMONSTRAÇÃO</strong> — o serviço de Negociação é o real, rodando nesta máquina; Mercado, Pedidos e login são simulados.</p>
+      <main id="main-content" class="content" tabindex="-1"><p role="status">Carregando…</p></main>
+    </div>
+  </div>
+
+  <dialog id="demo" class="dialog dialog-drawer" aria-labelledby="demo-t">
+    <div class="dialog-head"><h2 id="demo-t">Controles do demo</h2><button type="button" id="demo-close" class="btn btn-ghost btn-sm">Fechar</button></div>
+    <div class="dialog-body">
+      <p class="muted">Fazem o papel dos outros serviços. Não são parte da tela do usuário.</p>
+      <h3>Mercado abre uma negociação</h3>
+      <div class="action-stack">
+        <button type="button" class="btn btn-secondary" data-cenario="direta">Venda direta</button>
+        <button type="button" class="btn btn-secondary" data-cenario="compra-imediata">Compra imediata</button>
+        <button type="button" class="btn btn-secondary" data-cenario="leilao">Leilão (2 horas)</button>
+        <button type="button" class="btn btn-secondary" data-cenario="leilao-curto">Leilão curto (2 minutos)</button>
+      </div>
+      <h3 class="sent">Pedidos responde a reserva de estoque</h3>
+      <div id="demo-reservas"></div>
+    </div>
+  </dialog>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  <div id="alerts" class="toasts toasts-alert" role="alert" aria-live="assertive"></div>
+</body>
+</html>
