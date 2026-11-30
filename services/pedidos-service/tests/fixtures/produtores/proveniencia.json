@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/davicalvarenga/Sistema-MicServ-SD",
+  "commit": "96a7a8cfe93696dddfb69f938a203503e101b0f2",
+  "retrievedAt": "2026-11-30",
+  "files": {
+    "produto_cadastrado.schema.json": {
+      "path": "docs/contratos/schemas/produto_cadastrado.schema.json",
+      "sha256": "82d9c84d57ec835ff8f2e0d111000d284c5f4f5277bc8e62c13e2de8c7dc0985",
+      "url": "https://github.com/davicalvarenga/Sistema-MicServ-SD/blob/96a7a8cfe93696dddfb69f938a203503e101b0f2/docs/contratos/schemas/produto_cadastrado.schema.json"
+    },
+    "produto_atualizado.schema.json": {
+      "path": "docs/contratos/schemas/produto_atualizado.schema.json",
+      "sha256": "da9c122a6016a7fb5b290996649d3fbff431b5e5438424a0e7c28a5e442e9de6",
+      "url": "https://github.com/davicalvarenga/Sistema-MicServ-SD/blob/96a7a8cfe93696dddfb69f938a203503e101b0f2/docs/contratos/schemas/produto_atualizado.schema.json"
+    },
+    "fornecimento_criado.schema.json": {
+      "path": "docs/contratos/schemas/fornecimento_criado.schema.json",
+      "sha256": "0d8c3f9b8cb6a36df5168bd70369d2ab8e7ff75c81a4c622e356381e71542d98",
+      "url": "https://github.com/davicalvarenga/Sistema-MicServ-SD/blob/96a7a8cfe93696dddfb69f938a203503e101b0f2/docs/contratos/schemas/fornecimento_criado.schema.json"
+    }
+  }
+}

@@ -1,0 +1,221 @@
+--- a/projeto-final/public/js/pages.js
++++ b/projeto-final/public/js/pages.js
+@@ -3,6 +3,7 @@
+   state, L, esc, $, $$, loadBlock, submitDemo, sendErrorHtml, toast, openDialog, confirmDiscard,
+   notice, outOfScope, showErrors, formValues, field, counter, statusTag, scenarioNow, refDay, nextId, delay, latency, isCurrent,
+ } from './core.js';
++import { createPedidosHttp } from './pedidos-http.mjs';
+ import { STATUS_NEG, FINAIS, lerValor } from './negociacao.js';
+ import { navigate } from './app.js'; // ciclo intencional: usado só em tempo de execução, depois do boot
+ import { STATUS, UFS, MENSAGENS, AGORA_REF, validarDestino, COMPRADOR, FORNECEDOR } from './pedidos.js';
+@@ -1207,12 +1208,26 @@
+ const reais = (v) => L.formatBRL(Math.round(v * 100));
+ const qtd = (p) => `${esc(String(p.quantidade).replace('.', ','))} ${esc(UNIDADE[p.unidade] || p.unidade)}`;
+ const local = (l) => (l ? `${esc(l.cidade)}-${esc(l.uf)}` : '<span class="ni">Não informado</span>');
+-const hojePedidos = () => L.spDay(Date.parse(AGORA_REF) + (Date.now() - state.clockStartReal) + state.clockOffsetMs);
++const hojePedidos = () => L.spDay(globalThis.portalPedidosConfig?.mode === 'api'
++  ? Date.now() : Date.parse(AGORA_REF) + (Date.now() - state.clockStartReal) + state.clockOffsetMs);
+ 
+ // Token fictício do perfil demo (não é autenticação); os interruptores do painel simulam 401 e 403.
+ const tokenDemo = () => (state.mocks.sessaoInvalida ? 'expirado' : state.mocks.semContexto ? 'demo-sem-contexto' : `demo-${state.perfil}`);
+ 
+-function pedidosApi(method, url, { body, headers = {} } = {}) {
++async function pedidosApi(method, url, { body, headers = {} } = {}) {
++  const config = globalThis.portalPedidosConfig;
++  if (config?.mode === 'api') {
++    try {
++      const api = createPedidosHttp({
++        baseUrl: config.baseUrl || '',
++        getToken: () => config.getToken?.(state.perfil),
++      });
++      return await api.request(method, url, { headers, body });
++    } catch {
++      return { status: 503, body: { codigo: 'DEPENDENCIA_INDISPONIVEL',
++        detail: 'Não foi possível acessar Pedidos. Confira a configuração da integração.', instance: url.split('?')[0] } };
++    }
++  }
+   return delay(latency()).then(() => state.data.pedidosApi.request(method, url, {
+     headers: { Authorization: `Bearer ${tokenDemo()}`, ...headers }, body: body === undefined ? undefined : JSON.stringify(body),
+   }));
+@@ -1222,10 +1237,11 @@
+   const pb = res.body || {};
+   const msgs = String(pb.instance || '').startsWith('/api/v1/mercado') ? MENSAGENS_MERCADO : MENSAGENS;
+   const msg = (String(pb.instance || '').startsWith('/api/v1/negociacoes') && pb.detail) || msgs[pb.codigo] || 'Não foi possível concluir a operação.';
+-  const extra = pb.codigo === 'CONTEXTO_NAO_SELECIONADO' ? '<p class="muted small">Nesta demonstração não há seleção de empresa real: desligue “Empresa não selecionada” no painel demo.</p>'
+-    : pb.codigo === 'TOKEN_INVALIDO' ? '<p class="muted small">Nesta demonstração não há login: desligue “Sessão inválida” no painel demo.</p>' : '';
++  const apiReal = globalThis.portalPedidosConfig?.mode === 'api' && String(pb.instance || '').startsWith('/api/v1/pedidos');
++  const extra = pb.codigo === 'CONTEXTO_NAO_SELECIONADO' ? apiReal ? '<p class="muted small">Selecione a empresa na sua sessão e tente novamente.</p>' : '<p class="muted small">Nesta demonstração não há seleção de empresa real: desligue “Empresa não selecionada” no painel demo.</p>'
++    : pb.codigo === 'TOKEN_INVALIDO' ? apiReal ? '<p class="muted small">Entre novamente para continuar.</p>' : '<p class="muted small">Nesta demonstração não há login: desligue “Sessão inválida” no painel demo.</p>' : '';
+   return `<p><strong>Erro:</strong> ${esc(msg)}</p>${extra}${pb.correlationId ? `<p class="muted small">Código para o suporte: <code>${esc(pb.correlationId)}</code></p>` : ''}
+-    ${retry ? '<div class="row-actions"><button type="button" class="btn btn-secondary" data-retry>Tentar novamente</button><button type="button" class="btn btn-ghost" data-open-demo>Abrir painel demo</button></div>' : ''}`;
++    ${retry ? '<div class="row-actions"><button type="button" class="btn btn-secondary" data-retry>Tentar novamente</button>' + (apiReal ? '' : '<button type="button" class="btn btn-ghost" data-open-demo>Abrir painel demo</button>') + '</div>' : ''}`;
+ }
+ 
+ // Carga assíncrona com loading, erro problem+json e "tentar novamente".
+@@ -1291,8 +1307,9 @@
+     }
+     countEl.textContent = `Mostrando ${(page - 1) * SIZE + 1}–${(page - 1) * SIZE + items.length} de ${total} pedidos.`;
+     el.innerHTML = tableWrap('Tabela de pedidos', `<table><caption class="sr-only">Pedidos (página ${page} de ${pages})</caption>
+-      <thead><tr><th scope="col">Pedido</th><th scope="col">Status</th>${comprador ? '' : '<th scope="col">Comprador</th>'}${verFornecedor ? '<th scope="col">Fornecedor</th>' : ''}<th scope="col" class="num">Valor total</th><th scope="col">Criado em</th><th scope="col">Negociação</th></tr></thead>
++      <thead><tr><th scope="col">Pedido</th><th scope="col">Produto</th><th scope="col">Status</th>${comprador ? '' : '<th scope="col">Comprador</th>'}${verFornecedor ? '<th scope="col">Fornecedor</th>' : ''}<th scope="col" class="num">Valor total</th><th scope="col">Criado em</th><th scope="col">Negociação</th></tr></thead>
+       <tbody>${items.map((p) => `<tr><th scope="row"><a href="/pedidos/${esc(p.pedidoId)}" data-link>Pedido ${esc(curto(p.pedidoId))}</a></th>
++        <td>${esc(p.produtoNome || "Nome do produto não disponível")}</td>
+         <td>${pedTag(p.status)}${comprador && p.status === 'VENDA_CONCLUIDA' ? ' <span class="small">Informe o destino</span>' : ''}</td>
+         ${comprador ? '' : `<td>${p.compradorId ? idCurto(p.compradorId, 'comprador') : '<span class="muted">Sem comprador (temporário)</span>'}</td>`}
+         ${verFornecedor ? `<td>${idCurto(p.fornecedorId, 'fornecedor')}</td>` : ''}
+@@ -1355,7 +1372,7 @@
+             <div><dt>Valor unitário</dt><dd>${reais(p.valorUnitario)} / ${un}</dd></div>
+             <div><dt>Peso</dt><dd>${L.formatInt(p.pesoKg)} kg</dd></div>
+             <div class="total"><dt>Valor total</dt><dd>${p.status === 'CANCELADO' ? `<s>${reais(p.valorTotal)}</s> <span class="ni">sem cobrança</span>` : reais(p.valorTotal)}</dd></div></dl>
+-            <p class="muted small">Frete cobrado à parte, conforme a cotação selecionada.</p></section>
++            <p class="muted small">Valor dos produtos e frete são apresentados separadamente. Cobrança e responsável pelo frete dependem de definição.</p></section>
+           <section class="card" aria-labelledby="hist-t"><h2 id="hist-t">Histórico do pedido</h2>
+             <ol class="history">${hist.map((h) => `<li><time datetime="${esc(h.ocorridoEm)}">${L.formatDateTime(h.ocorridoEm)}</time> ${pedTag(h.status)}
+               <span>${esc(ORIGEM_HIST[h.origem] || h.origem)}${h.motivo ? ` — ${esc(MOTIVO[h.motivo] || h.motivo)}` : ''}</span>
+--- a/projeto-final/public/js/pedidos.js
++++ b/projeto-final/public/js/pedidos.js
+@@ -181,7 +181,7 @@
+       const lista = vazio() ? [] : [...pedidos.values()]
+         .filter((p) => visivel(p) && (!q.status || p.status === q.status) && (!q.negociacaoId || p.negociacaoId === q.negociacaoId))
+         .sort((a, b) => b.criadoEm.localeCompare(a.criadoEm) || b.pedidoId.localeCompare(a.pedidoId))
+-        .map(({ pedidoId, negociacaoId, fornecimentoId, compradorId, fornecedorId, status, valorTotal, criadoEm }) => ({ pedidoId, negociacaoId, fornecimentoId, compradorId, fornecedorId, status, valorTotal, criadoEm }));
++        .map(({ pedidoId, negociacaoId, fornecimentoId, compradorId, fornecedorId, produtoNome, status, valorTotal, criadoEm }) => ({ pedidoId, negociacaoId, fornecimentoId, compradorId, fornecedorId, produtoNome, status, valorTotal, criadoEm }));
+       return ok(pagina(lista));
+     }
+ 
+--- /dev/null
++++ b/projeto-final/public/js/pedidos-http.mjs
+@@ -0,0 +1,100 @@
++/**
++ * HTTP transport for the Pedidos UX (browser or Node >= 22, no dependencies).
++ * baseUrl is an origin, an origin + proxy prefix, a root-relative proxy prefix,
++ * or empty for same-origin. It must not include /api/v1/pedidos itself.
++ * getToken returns the current raw access token (sync/async), never a demo token.
++ * Missing tokens are sent unauthenticated so the API can return its own 401.
++ * Request paths must be root-relative /api/v1/pedidos paths; absolute URLs,
++ * encoded path segments and traversal are rejected before consulting getToken.
++ */
++export function createPedidosHttp({
++  baseUrl = '', getToken, fetchImpl = globalThis.fetch, timeoutMs = 10_000,
++} = {}) {
++  const base = normalizeBase(baseUrl);
++  if (typeof fetchImpl !== 'function' || (getToken !== undefined && typeof getToken !== 'function')) {
++    throw new TypeError('Provedor HTTP ou de autenticação inválido.');
++  }
++  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
++    throw new TypeError('O timeout deve ser um número positivo de milissegundos.');
++  }
++
++  return {
++    async request(method, path, { headers = {}, body } = {}) {
++      // Validate outside the transport catch: invalid destinations are caller errors.
++      if (typeof path !== 'string' || /[\s\\#]/u.test(path)
++        || !/^\/api\/v1\/pedidos(?:\/[A-Za-z0-9_-]+)*\/?$/.test(path.split('?')[0])) {
++        throw new TypeError('Caminho fora da API de Pedidos.');
++      }
++      const instance = path.split('?')[0];
++      const controller = new AbortController();
++      let timer;
++      try {
++        const timeout = new Promise((_, reject) => {
++          timer = setTimeout(() => {
++            controller.abort();
++            reject(new Error('Timeout de Pedidos.'));
++          }, timeoutMs);
++        });
++        const operation = (async () => {
++          const outgoing = new Headers(headers);
++          outgoing.delete('Authorization');
++          outgoing.delete('Content-Type');
++          if (!outgoing.has('Accept')) outgoing.set('Accept', 'application/json');
++          if (body !== undefined) outgoing.set('Content-Type', 'application/json');
++
++          const token = getToken ? await getToken() : undefined;
++          controller.signal.throwIfAborted();
++          if (typeof token === 'string' && token.trim()) {
++            outgoing.set('Authorization', `Bearer ${token.trim()}`);
++          }
++          const response = await fetchImpl(`${base}${path}`, {
++            method: String(method).toUpperCase(),
++            headers: outgoing,
++            body: body === undefined || typeof body === 'string' ? body : JSON.stringify(body),
++            credentials: 'omit',
++            // Redirects could escape the allowed origin/path while carrying auth.
++            redirect: 'error',
++            signal: controller.signal,
++          });
++          return { status: response.status, body: response.status === 204 ? null : await response.json() };
++        })();
++        return await Promise.race([operation, timeout]);
++      } catch {
++        // Never expose transport/provider exceptions: they may contain credentials.
++        return {
++          status: 503,
++          body: {
++            type: 'about:blank', title: 'Serviço indisponível', status: 503,
++            codigo: 'DEPENDENCIA_INDISPONIVEL',
++            detail: 'Não foi possível acessar o serviço de Pedidos.',
++            instance, correlationId: null, timestamp: new Date().toISOString(),
++          },
++        };
++      } finally {
++        clearTimeout(timer);
++      }
++    },
++  };
++}
++
++function normalizeBase(baseUrl) {
++  const invalid = () => { throw new TypeError('Base HTTP de Pedidos inválida.'); };
++  if (typeof baseUrl !== 'string' || /[\s\\?#]/u.test(baseUrl)) return invalid();
++  if (!baseUrl) return '';
++  let origin = '';
++  let prefix = baseUrl;
++  if (!baseUrl.startsWith('/')) {
++    const match = /^https?:\/\/[^/]+(\/.*)?$/i.exec(baseUrl);
++    if (!match) return invalid();
++    let parsed;
++    try { parsed = new URL(baseUrl); } catch { return invalid(); }
++    if (parsed.username || parsed.password) return invalid();
++    origin = parsed.origin;
++    prefix = match[1] || '';
++  }
++  if (prefix && (!/^\/(?:[A-Za-z0-9_~.-]+\/?)*$/.test(prefix)
++    || prefix.split('/').some((segment) => segment === '.' || segment === '..'))) {
++    return invalid();
++  }
++  return origin + prefix.replace(/\/$/, '');
++}
+--- a/projeto-final/server.js
++++ b/projeto-final/server.js
+@@ -11,7 +11,7 @@
+   '/pedidos/PD-4578', '/fretes/solicitacoes', '/fretes/entregas/FR-1084', '/pedidos', '/mercado/fornecedor', '/mercado/negociacoes', '/negociacoes'];
+ const ID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+ const ROTA_COM_ID = new RegExp(`^/(pedidos/${ID}|negociacoes/${ID}|mercado/produtos/${ID}/ofertas|mercado/negociacoes/${ID})$`);
+-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
++const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
+ 
+ export function createServer() {
+   return http.createServer(async (req, res) => {
+--- a/projeto-final/test/pedidos.test.mjs
++++ b/projeto-final/test/pedidos.test.mjs
+@@ -73,7 +73,7 @@
+   // ordem: criadoEm decrescente
+   const datas = forn.items.map((p) => p.criadoEm);
+   assert.deepEqual(datas, [...datas].sort().reverse());
+-  assert.deepEqual(Object.keys(comp.items[0]).sort(), ['compradorId', 'criadoEm', 'fornecedorId', 'fornecimentoId', 'negociacaoId', 'pedidoId', 'status', 'valorTotal']);
++  assert.deepEqual(Object.keys(comp.items[0]).sort(), ['compradorId', 'criadoEm', 'fornecedorId', 'fornecimentoId', 'negociacaoId', 'pedidoId', 'produtoNome', 'status', 'valorTotal']);
+ });
+ 
+ test('CA-30: paginação, filtros e parâmetros inválidos', () => {
+--- a/projeto-final/test/server.test.mjs
++++ b/projeto-final/test/server.test.mjs
+@@ -25,7 +25,7 @@
+     const nf = await fetch(base + '/rota/inexistente');
+     assert.equal(nf.status, 404);
+     assert.match(await nf.text(), /\/js\/app\.js/);
+-    for (const a of ['/js/app.js', '/js/core.js', '/js/pages.js', '/js/logic.js', '/js/pedidos.js', '/js/mercado.js', '/js/negociacao.js', '/css/app.css', '/fixtures.json']) {
++    for (const a of ['/js/app.js', '/js/core.js', '/js/pages.js', '/js/logic.js', '/js/pedidos.js', '/js/pedidos-http.mjs', '/js/mercado.js', '/js/negociacao.js', '/css/app.css', '/fixtures.json']) {
+       assert.equal((await fetch(base + a)).status, 200, a);
+     }
+     assert.equal((await fetch(base + '/js/nao-existe.js')).status, 404);

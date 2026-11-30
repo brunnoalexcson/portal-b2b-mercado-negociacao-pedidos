@@ -4,14 +4,11 @@ Atualizado em 29/11/2026, conforme os retornos nas [issues UX #1](https://github
 
 ## Base e conexão com a API
 
-A base indicada por UX é `projeto-final/`, no branch `projeto-final`, revisão consultada `dd56aa588287e1ef1d050f7814008212c33662ed`. O CSS é `public/css/app.css`. As telas de lista, detalhe, destino dentro do detalhe e histórico já foram implementadas por UX contra mock. A antiga demo local de Pedidos é referência histórica e não substitui essa base.
+A base atual publicada por UX é `projeto-final/` na main, revisão consultada `ab173f7a0dbd245fe275f4108d21ff2efdb1b961` (30/11/2026). Lista, detalhe, destino e histórico usam mock na publicação consultada.
 
-Para conectar os serviços reais, há dois pontos no frontend:
+Foi preparado um [cliente HTTP e patch aplicável](../../../services/pedidos-service/integracoes/ux/README.md) para conectar as telas de Pedidos. Ele injeta o token contextualizado da sessão, preserva `{status,body}`, erros e idempotência e inclui `produtoNome` na lista. A configuração `portalPedidosConfig.mode='api'` ativa a conexão; sem ela a demo continua no modo mock. Em modo API não há retorno silencioso ao mock em falhas.
 
-1. `public/js/pages.js`, função `pedidosApi()`: substituir o token `demo-${state.perfil}` pelo **access token contextualizado do Identity**. O seletor demo não autentica nem concede permissões reais. As simulações de erro ficam no modo demo.
-2. `public/js/pedidos.js`, implementação de `request()`: substituir o armazenamento em memória por requisições ao gateway. Preservar o retorno assíncrono `{status, body}` e os status HTTP, inclusive `401`, `403`, `404`, `409`, `422` e `503`.
-
-No código consultado, `pages.js` já usa `JSON.stringify(body)` antes de chamar `request()`. Não serializar esse texto novamente. Enviar `Content-Type: application/json` em PUT com corpo, Bearer real e `Idempotency-Key` mantida para reenvios da mesma submissão. A chave permanece interna, sem aparecer na tela. Na falha de rede, tratar indisponibilidade; não transformar erro em sucesso nem retornar dados do mock como se fossem reais.
+Aplicação e publicação do patch permanecem com UX. Login e troca de contexto devem ser integrados com Identity; o seletor visual de perfil da demo não autentica o usuário. O cliente recebe o access token atual por função de sessão e nunca deve receber `demo-*` em produção.
 
 ## Gateway, CORS e token
 
@@ -30,7 +27,7 @@ Se a implantação usar origens distintas, Infra e UX devem definir a origem exa
 
 O token vem de `POST /api/v1/auth/login` e, quando necessário, `POST /api/v1/auth/switch-context` do Identity. Usar o `access_token` que representa a empresa e o escopo selecionados; login sem contexto pode resultar em `403 CONTEXTO_NAO_SELECIONADO`. Para Pedidos: RS256, `iss=identity-service`, `aud=b2b-platform`, `tenant_id`, `active_scope`; seleção em `view_mode=SINGLE`. Pedidos valida o token e não o emite. A URL interna da JWKS é configuração do backend, não o endereço para o frontend obter tokens.
 
-`BUYER` consulta seus pedidos vendidos e informa destino. `SUPPLIER` consulta os pedidos das suas ofertas, incluindo temporários; não informa destino. `TENANT_ADMIN` consulta os dois lados da própria empresa e `PLATFORM_ADMIN` é suporte somente leitura. `CARRIER` recebe 403. O recorte visual atual de UX mostra comprador e fornecedor; os perfis administrativos continuam suportados pela API.
+`BUYER` consulta seus pedidos vendidos e informa destino. `SUPPLIER` consulta os pedidos das suas ofertas, incluindo temporários; não informa destino. `TENANT_ADMIN` consulta os dois lados da própria empresa e `PLATFORM_ADMIN` é suporte somente leitura. `CARRIER` recebe 403. A base atual de UX também oferece perfis administrativos; as permissões efetivas dependem das claims do token, validadas pela API.
 
 Erros de Pedidos usam `codigo` e `correlationId`; Identity usa `code` e `correlation_id`. Tratar ambos no cliente conforme o serviço. Nunca reutilizar token demo em produção.
 
@@ -42,7 +39,7 @@ Na v2.3, cada item da API-04 inclui **`produtoNome`**, o mesmo snapshot da API-0
 {"items":[{"pedidoId":"32000000-0000-4000-8000-000000000001","negociacaoId":"31000000-0000-4000-8000-000000000001","fornecimentoId":"34000000-0000-4000-8000-000000000001","compradorId":null,"fornecedorId":"a1000000-0000-4000-8000-000000000001","produtoNome":"Milho em grão","status":"CRIADO","valorTotal":600.00,"criadoEm":"2026-11-20T12:00:00.000Z"}],"page":1,"size":10,"total":1}
 ```
 
-O mock de UX ainda projeta os campos explicitamente na listagem; acrescentar `produtoNome` nessa projeção caso o modo demo continue sendo usado.
+O patch acrescenta `produtoNome` na projeção do mock e na coluna de produto da listagem.
 
 ## Nomes das empresas
 

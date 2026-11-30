@@ -11,9 +11,17 @@
     "fornecedorId": "a1000000-0000-4000-8000-000000000001",
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
+    "preco": 120.0,
+    "quantidadeDisponivel": 100.0,
     "origem": {
       "cidade": "Rio Verde",
       "uf": "GO"
-    }
+    },
+    "criadoPor": {
+      "empresaId": "a1000000-0000-4000-8000-000000000001",
+      "usuarioId": "usr-f1"
+    },
+    "criadoEm": "2026-11-20T12:00:00.000Z",
+    "grupoId": null
   }
 }

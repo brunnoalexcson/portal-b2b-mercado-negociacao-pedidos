@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/davicalvarenga/Sistema-MicServ-SD/docs/contratos/schemas/produto_cadastrado.schema.json",
+  "title": "produto_cadastrado",
+  "description": "Publicado pelo produtos-service quando um produto é cadastrado.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "timestamp",
+    "source",
+    "correlationId",
+    "aggregateId",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único do evento. Usado na idempotência (processed_events)."
+    },
+    "eventType": {
+      "const": "produto_cadastrado"
+    },
+    "eventVersion": {
+      "const": "1.0"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Momento da publicação, ISO-8601 em UTC."
+    },
+    "source": {
+      "const": "produtos-service"
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Vem do cabeçalho X-Correlation-Id da requisição ou do evento que originou este. Não é necessariamente UUID: o gateway do kit usa o $request_id do Nginx (32 caracteres hexadecimais) quando o cliente não envia o cabeçalho."
+    },
+    "aggregateId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Chave da mensagem no Kafka: produtoId."
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "produtoId",
+        "nome",
+        "categoria",
+        "unidade",
+        "tipoTransporte",
+        "pesoUnitarioKg",
+        "cadastradoPor",
+        "cadastradoEm"
+      ],
+      "properties": {
+        "produtoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 255
+        },
+        "categoria": {
+          "enum": [
+            "GRAOS",
+            "INSUMOS",
+            "SUBPRODUTOS",
+            "LATICINIOS",
+            "CARNES",
+            "HORTIFRUTI",
+            "BEBIDAS",
+            "OUTROS"
+          ],
+          "description": "Lista fixa (professor). Conteúdo definido pelo grupo; pode ser ampliado em nova versão do contrato."
+        },
+        "unidade": {
+          "enum": [
+            "KG",
+            "TON",
+            "UN",
+            "CX",
+            "L"
+          ],
+          "description": "Lista confirmada pelo grupo de Logística/Transporte (P-06 resolvida)."
+        },
+        "tipoTransporte": {
+          "enum": [
+            "GRANEL",
+            "REFRIGERADO",
+            "CARGA_SECA",
+            "PERIGOSO"
+          ],
+          "description": "Lista confirmada pelo grupo de Logística/Transporte (P-06 resolvida)."
+        },
+        "pesoUnitarioKg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "maximum": 999999999.999,
+          "description": "Peso de uma unidade do produto em kg, até 3 casas decimais, ou null quando não informado. Pedido pela Logística para calcular o peso da carga quando a unidade é UN, CX ou L."
+        },
+        "cadastradoPor": {
+          "type": "object",
+          "required": [
+            "empresaId",
+            "usuarioId"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "empresaId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "usuarioId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "description": "Quem executou a ação. Nunca contém token de acesso (RNF-09)."
+        },
+        "cadastradoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

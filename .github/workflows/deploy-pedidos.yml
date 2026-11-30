@@ -20,6 +20,8 @@ on:
       - main
     # Repositorio com tres servicos: so publica o Pedidos quando a pasta dele (ou este arquivo) muda.
     paths:
+      - docs/pedidos/**
+      - docs/mercado/contratos/**
       - services/pedidos-service/**
       - .github/workflows/deploy-pedidos.yml
   workflow_dispatch:
@@ -39,10 +41,18 @@ jobs:
       - name: Checkout do codigo
         uses: actions/checkout@v4
 
+      - name: Preparar Node para o cliente de integracao UX
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Testar cliente HTTP de Pedidos para UX
+        run: node --test services/pedidos-service/integracoes/ux/test/*.test.mjs
+
       - name: Testar Pedidos com PostgreSQL e Redpanda
         run: |
           docker compose -p pedidos-ci -f services/pedidos-service/compose.demo.yml up -d --build gateway
-          docker compose -p pedidos-ci -f services/pedidos-service/compose.demo.yml run --build --rm --no-deps teste
+          docker compose -p pedidos-ci -f services/pedidos-service/compose.demo.yml run --build --rm --no-deps -v "${GITHUB_WORKSPACE}:/workspace:ro" -e PEDIDOS_RAIZ_REPO=/workspace teste
 
       - name: Encerrar ambiente de teste
         if: always()

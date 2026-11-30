@@ -19,6 +19,7 @@ F1 = "a1000000-0000-4000-8000-000000000001"
 OUTRA = "c3000000-0000-4000-8000-000000000003"
 PERFIS = {
     "comprador": ("usr-comp", COMP, "BUYER", "Comprador COMP: vê e informa o destino dos pedidos que comprou"),
+    "administrador": ("usr-tenant-admin", COMP, "TENANT_ADMIN", "Administrador COMP: consulta compras e vendas, sem informar destino"),
     "fornecedor_f1": ("usr-f1", F1, "SUPPLIER", "Fornecedor F1 (Rio Verde): vê os pedidos da sua oferta"),
     "outro_comprador": ("usr-outra-b", OUTRA, "BUYER", "Outra empresa: não vê os pedidos do COMP (404)"),
     "transportadora": ("usr-carrier", OUTRA, "CARRIER", "CARRIER: sem acesso a Pedidos (403 ACESSO_NEGADO)"),

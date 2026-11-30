@@ -9,8 +9,14 @@
   "payload": {
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "nome": "Milho em grão tipo 1",
+    "categoria": "GRAOS",
     "unidade": "TON",
     "tipoTransporte": "GRANEL",
-    "pesoUnitarioKg": null
+    "pesoUnitarioKg": null,
+    "atualizadoPor": {
+      "empresaId": "a1000000-0000-4000-8000-000000000001",
+      "usuarioId": "usr-f1"
+    },
+    "atualizadoEm": "2026-11-20T12:00:00.000Z"
   }
 }

@@ -110,7 +110,7 @@ Passos do fluxo: (1) o Fornecimento publica as ofertas; (2–5) Demanda, Mercado
 |---|---|
 | Linguagem / versão | Python 3.12 |
 | Framework | FastAPI com Pydantic 2 e Uvicorn |
-| Dependências permitidas | As versões fixadas em `requirements.txt`: `fastapi==0.162.5`, `starlette==1.10.0`, `uvicorn==0.54.0`, `pydantic==2.14.3`, `psycopg[binary]==3.3.9`, `psycopg-pool==3.3.3`, `alembic==1.20.1`, `SQLAlchemy==2.1.8`, `aiokafka==0.15.0`, `PyJWT[crypto]==2.15.1`, `cryptography==50.0.2`, `simplejson==3.20.2`, `prometheus-client==0.26.0`, além da biblioteca padrão. Nenhuma outra. Testes: `httpx==0.28.1` e `pytest==9.2.0` em `requirements-test.txt`. A restrição vale para o pacote `app/`: os módulos de `app/` fora de `app/adaptadores/` importam somente biblioteca padrão, `fastapi`, `starlette`, `pydantic`, `jwt`, `cryptography`, `simplejson`, `prometheus_client` e o próprio pacote `app`. `tests/` usa também `pytest` e `httpx`; `validacao/gerar_contratos.py` é ferramenta do QA, usa `jsonschema` e não faz parte do serviço. |
+| Dependências permitidas | As versões fixadas em `requirements.txt`: `fastapi==0.162.5`, `starlette==1.10.0`, `uvicorn==0.54.0`, `pydantic==2.14.3`, `psycopg[binary]==3.3.9`, `psycopg-pool==3.3.3`, `alembic==1.20.1`, `SQLAlchemy==2.1.8`, `aiokafka==0.15.0`, `PyJWT[crypto]==2.15.1`, `cryptography==50.0.2`, `simplejson==3.20.2`, `prometheus-client==0.26.0`, além da biblioteca padrão. Nenhuma outra. Testes: `httpx==0.28.1`, `pytest==9.2.0` e `jsonschema[format-nongpl]==4.26.0` em `requirements-test.txt`. A restrição vale para o pacote `app/`: os módulos de `app/` fora de `app/adaptadores/` importam somente biblioteca padrão, `fastapi`, `starlette`, `pydantic`, `jwt`, `cryptography`, `simplejson`, `prometheus_client` e o próprio pacote `app`. `tests/` usa também `pytest`, `httpx` e `jsonschema`; `validacao/gerar_contratos.py` é ferramenta do QA, usa `jsonschema` e não faz parte do serviço. |
 | Persistência | Somente pela porta `PedidosRepositorio` (§5.1). Proibido guardar pedidos, projeções, pendências, chaves de idempotência ou eventos processados em variáveis de módulo ou da aplicação. |
 | Estrutura de arquivos | Ver árvore abaixo. `app/__init__.py`, `app/portas.py` e `app/main.py` são obrigatórios. |
 | Ponto de entrada (testes) | `app.main.create_app(event_bus: EventBus, clock: Clock, repositorio: PedidosRepositorio, chaves_publicas: ChavesPublicas, emissor: str = "identity-service", audiencia: str = "b2b-platform") -> fastapi.FastAPI` e `app.main.reconciliar(app: fastapi.FastAPI) -> int` (reavalia as solicitações pendentes e as entregas guardadas, numa transação por item, e devolve a soma de pedidos criados e de entregas aplicadas; pendências removidas não contam). |
@@ -423,7 +423,11 @@ Resposta 200: o detalhe (API-05) com `status` `"AGUARDANDO_FRETE"`, `destino` e 
 
 ### 7.3 Eventos consumidos
 
-Envelope (kit, `CONTRACTS.md`): `eventId` (UUID), `eventType` (igual ao tópico), `eventVersion` (`"1.0"`), `timestamp` (instante), `source`, `correlationId`, `aggregateId` e `payload` (objeto). Campos adicionais no `payload` são aceitos e ignorados. Os payloads de exemplo de todos os tópicos estão no Anexo A. Os schemas JSON em `docs/pedidos/contratos/` são material de verificação do QA e dos parceiros; em caso de divergência, vale este documento.
+Envelope (kit, `CONTRACTS.md`): `eventId` (UUID), `eventType` (igual ao tópico), `eventVersion` (`"1.0"`), `timestamp` (instante), `source`, `correlationId`, `aggregateId` e `payload` (objeto). Campos adicionais no `payload` são aceitos e ignorados.
+
+A tabela abaixo descreve o subconjunto de campos que Pedidos usa e valida, não a mensagem completa publicada por cada produtor. Em `produto_cadastrado`, `produto_atualizado` e `fornecimento_criado`, o produtor também envia categoria, campos de auditoria e instantes, ou preço e quantidade da oferta; Pedidos aceita esses campos adicionais e não passa a exigi-los. Os exemplos completos desses três tópicos em `docs/pedidos/contratos/` e no Anexo A seguem o contrato de Produtos e Fornecimentos na revisão `96a7a8cfe93696dddfb69f938a203503e101b0f2` e validam também nos schemas do Mercado. Os snapshots dos schemas do produtor, com URLs e SHA-256, estão em `services/pedidos-service/tests/fixtures/produtores/proveniencia.json`; a regressão `tests/test_contratos_produtores.py` usa esses snapshots sem acesso à rede. O envelope permanece na versão `"1.0"`.
+
+Os payloads de exemplo de todos os tópicos estão no Anexo A. Os schemas JSON em `docs/pedidos/contratos/` são material de verificação do QA e dos parceiros; em caso de divergência, vale este documento.
 
 | Tópico | Produtor | Chave | Ação | Mensagem inválida |
 |---|---|---|---|---|
@@ -1185,7 +1189,7 @@ Gerados de `docs/pedidos/contratos/*.exemplo.json` e válidos contra os schemas 
 `fornecimento_criado` (chave: `34000000-0000-4000-8000-000000000001`)
 
 ```json
-{"fornecimentoId":"34000000-0000-4000-8000-000000000001","fornecedorId":"a1000000-0000-4000-8000-000000000001","produtoId":"35000000-0000-4000-8000-000000000001","unidade":"TON","origem":{"cidade":"Rio Verde","uf":"GO"}}
+{"fornecimentoId":"34000000-0000-4000-8000-000000000001","fornecedorId":"a1000000-0000-4000-8000-000000000001","produtoId":"35000000-0000-4000-8000-000000000001","unidade":"TON","preco":120.0,"quantidadeDisponivel":100.0,"origem":{"cidade":"Rio Verde","uf":"GO"},"criadoPor":{"empresaId":"a1000000-0000-4000-8000-000000000001","usuarioId":"usr-f1"},"criadoEm":"2026-11-20T12:00:00.000Z","grupoId":null}
 ```
 
 `frete_indisponivel` (chave: `32000000-0000-4000-8000-000000000001`)
@@ -1269,13 +1273,13 @@ Gerados de `docs/pedidos/contratos/*.exemplo.json` e válidos contra os schemas 
 `produto_atualizado` (chave: `35000000-0000-4000-8000-000000000001`)
 
 ```json
-{"produtoId":"35000000-0000-4000-8000-000000000001","nome":"Milho em grão tipo 1","unidade":"TON","tipoTransporte":"GRANEL","pesoUnitarioKg":null}
+{"produtoId":"35000000-0000-4000-8000-000000000001","nome":"Milho em grão tipo 1","categoria":"GRAOS","unidade":"TON","tipoTransporte":"GRANEL","pesoUnitarioKg":null,"atualizadoPor":{"empresaId":"a1000000-0000-4000-8000-000000000001","usuarioId":"usr-f1"},"atualizadoEm":"2026-11-20T12:00:00.000Z"}
 ```
 
 `produto_cadastrado` (chave: `35000000-0000-4000-8000-000000000001`)
 
 ```json
-{"produtoId":"35000000-0000-4000-8000-000000000001","nome":"Milho em grão","unidade":"TON","tipoTransporte":"GRANEL","pesoUnitarioKg":null}
+{"produtoId":"35000000-0000-4000-8000-000000000001","nome":"Milho em grão","categoria":"GRAOS","unidade":"TON","tipoTransporte":"GRANEL","pesoUnitarioKg":null,"cadastradoPor":{"empresaId":"a1000000-0000-4000-8000-000000000001","usuarioId":"usr-f1"},"cadastradoEm":"2026-11-20T12:00:00.000Z"}
 ```
 
 `reserva_estoque_recusada` (chave: `32000000-0000-4000-8000-000000000001`)
