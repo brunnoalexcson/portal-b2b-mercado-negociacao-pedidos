@@ -2,6 +2,7 @@
 import logging
 import re
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -20,6 +21,9 @@ from app.portas import ChavesPublicas, Clock, EventBus, MercadoRepositorio, Repo
 log = logging.getLogger("app.http")
 
 PREFIXO = "/api/v1/mercado"
+SERVICO = "mercado-service"
+# correlationId da requisição em curso, para os logs sem `extra` (inclusive o acesso do uvicorn)
+CORRELACAO_HTTP: ContextVar[str | None] = ContextVar("correlacao_http", default=None)
 ID_HTTP = re.compile(r"[A-Za-z0-9._-]{1,64}")
 CHAVE_HTTP = re.compile(r"[A-Za-z0-9._-]{1,128}")
 INTEIRO = re.compile(r"[0-9]{1,9}")   # page e size: até 9 dígitos (§7.2)
@@ -79,10 +83,11 @@ class Metricas:
 
     def __init__(self):
         self.registro = CollectorRegistry()
-        self.requisicoes = Counter("mercado_http_requisicoes_total", "Requisições HTTP",
-                                   ("rota", "metodo", "status"), registry=self.registro)
-        self.latencia = Histogram("mercado_http_latencia_segundos", "Latência HTTP", ("rota", "metodo"),
-                                  registry=self.registro)
+        # Nomes e rótulos do guia de observabilidade do kit (RNF-31); `path` é sempre o modelo da rota.
+        self.requisicoes = Counter("http_requests_total", "Requisições HTTP",
+                                   ("service", "method", "path", "status_code"), registry=self.registro)
+        self.latencia = Histogram("http_request_duration_seconds", "Latência das requisições HTTP em segundos",
+                                  ("service", "method", "path"), registry=self.registro)
         self.consumidos = Counter("mercado_eventos_consumidos_total", "Mensagens consumidas",
                                   ("topico", "resultado"), registry=self.registro)
         self.outbox = Gauge("mercado_outbox_pendentes", "Registros pendentes na outbox", registry=self.registro)
@@ -399,13 +404,14 @@ def configurar_http(app: FastAPI, contexto: ContextoHttp):
     async def correlacionar(request: Request, call_next):
         recebido = request.headers.get("X-Correlation-Id", "")
         request.state.correlacao = recebido if CHAVE_HTTP.fullmatch(recebido) else str(uuid4())
+        CORRELACAO_HTTP.set(request.state.correlacao)
         request.state.rota = "desconhecida"
         inicio = time.perf_counter()
         resposta = await call_next(request)
         resposta.headers["X-Correlation-Id"] = request.state.correlacao
         rota = request.state.rota
-        contexto.metricas.requisicoes.labels(rota, request.method, str(resposta.status_code)).inc()
-        contexto.metricas.latencia.labels(rota, request.method).observe(time.perf_counter() - inicio)
+        contexto.metricas.requisicoes.labels(SERVICO, request.method, rota, str(resposta.status_code)).inc()
+        contexto.metricas.latencia.labels(SERVICO, request.method, rota).observe(time.perf_counter() - inicio)
         return resposta
 
     @app.get("/health")

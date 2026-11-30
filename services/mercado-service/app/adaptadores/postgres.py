@@ -15,7 +15,7 @@ from app.portas import RepositorioIndisponivel
 log = logging.getLogger("app.adaptadores.postgres")
 
 # Versão que o /health/ready exige no banco: atualizar junto com cada migração nova (teste em tests/test_migracoes.py)
-VERSAO_MIGRACAO = "0002"
+VERSAO_MIGRACAO = "0003"
 SQLSTATE_INDISPONIVEL = {"57P01", "57P02", "57P03"}
 JSONB = {"origem", "destino"}
 
@@ -355,6 +355,7 @@ class RepositorioPostgres:
 
     # ------------------------------------------------------------ outbox (usado pelo adaptador Kafka)
 
-    def gravar_outbox(self, topico: str, chave: str, mensagem: dict):
-        self._sql("INSERT INTO mercado.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
-                  (mensagem["eventId"], topico, chave, Json(mensagem, dumps=dumps)))
+    def gravar_outbox(self, topico: str, chave: str, mensagem: dict, traceparent: str | None = None):
+        self._sql("INSERT INTO mercado.outbox (event_id, topico, chave, envelope, traceparent) "
+                  "VALUES (%s, %s, %s, %s, %s)",
+                  (mensagem["eventId"], topico, chave, Json(mensagem, dumps=dumps), traceparent))

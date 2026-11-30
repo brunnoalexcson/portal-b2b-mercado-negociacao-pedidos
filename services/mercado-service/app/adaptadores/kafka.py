@@ -11,6 +11,7 @@ from app import contratos
 from app.adaptadores.postgres import RepositorioPostgres
 from app.jsonio import dumps, loads
 from app.portas import Clock, RepositorioIndisponivel
+from app.adaptadores.telemetria import cabecalhos_kafka, span_consumo, traceparent_atual
 
 log = logging.getLogger("app.adaptadores.kafka")
 
@@ -19,7 +20,7 @@ ESPERA_REENTREGA = 5
 TIMEOUT_ENVIO = 5
 
 SQL_PROXIMO = """
-    SELECT o.id, o.event_id, o.topico, o.chave, o.envelope, o.tentativas
+    SELECT o.id, o.event_id, o.topico, o.chave, o.envelope, o.tentativas, o.traceparent
     FROM mercado.outbox o
     WHERE o.confirmado_em IS NULL AND o.proximo_envio <= now()
       AND NOT EXISTS (SELECT 1 FROM mercado.outbox a
@@ -56,13 +57,14 @@ class EventBusKafka:
 
     def publish(self, topic: str, key: str, message: dict) -> None:
         if self.repositorio.conexao_atual() is not None:
-            self.repositorio.gravar_outbox(topic, key, message)
+            self.repositorio.gravar_outbox(topic, key, message, traceparent_atual())
             return
         # Fora de transação só há publicações na DLT (§5.1): vão direto ao broker, com acks=all.
         try:
             if self.loop is None or self.produtor is None:
                 raise FalhaDlt("Produtor Kafka não iniciado")
-            futuro = asyncio.run_coroutine_threadsafe(self._enviar(topic, key, message), self.loop)
+            futuro = asyncio.run_coroutine_threadsafe(self._enviar(topic, key, message, traceparent_atual()),
+                                                      self.loop)
             futuro.result(timeout=TIMEOUT_ENVIO + 1)
         except Exception as exc:
             self._local.falha_dlt = True
@@ -99,9 +101,11 @@ class EventBusKafka:
                 self.produtor = None
                 await produtor.stop()
 
-    async def _enviar(self, topico: str, chave: str, mensagem: dict):
+    async def _enviar(self, topico: str, chave: str, mensagem: dict, traceparent: str | None = None):
+        """O `traceparent` vai no cabeçalho Kafka, nunca no envelope (§7.3)."""
         await asyncio.wait_for(self.produtor.send_and_wait(topico, dumps(mensagem).encode("utf-8", "surrogatepass"),
-                                                           key=chave.encode("utf-8", "surrogatepass")),
+                                                           key=chave.encode("utf-8", "surrogatepass"),
+                                                           headers=cabecalhos_kafka(traceparent)),
                                timeout=TIMEOUT_ENVIO)
 
     # ------------------------------------------------------------ consumidor
@@ -148,14 +152,18 @@ class EventBusKafka:
         self._ultima_verificacao = agora
 
     async def _processar(self, mensagem) -> bool:
-        """True quando o offset pode ser confirmado."""
+        """True quando o offset pode ser confirmado. Roda dentro do span de consumo (RNF-32 do kit)."""
+        with span_consumo(mensagem.topic, mensagem.headers):
+            return await self._processar_no_span(mensagem)
+
+    async def _processar_no_span(self, mensagem) -> bool:
         try:
             dados = loads((mensagem.value or b"").decode("utf-8"))
         except (UnicodeDecodeError, ValueError, RecursionError):
             original = (mensagem.value or b"").decode("utf-8", errors="replace")
             chave, envelope = contratos.evento_dlt(mensagem.topic, original, "EVENTO_INVALIDO",
                                                    "Mensagem não é JSON em UTF-8.", "", 1, self.clock.now())
-            await self._enviar(contratos.TOPICO_DLT, chave, envelope)
+            await self._enviar(contratos.TOPICO_DLT, chave, envelope, traceparent_atual())
             if self.ao_dlt is not None:
                 self.ao_dlt(mensagem.topic)
             return True
@@ -187,7 +195,8 @@ class EventBusKafka:
                         return False
                     try:
                         futuro = asyncio.run_coroutine_threadsafe(
-                            self._enviar(registro["topico"], registro["chave"], registro["envelope"]), self.loop)
+                            self._enviar(registro["topico"], registro["chave"], registro["envelope"],
+                                         registro["traceparent"]), self.loop)
                         futuro.result(timeout=TIMEOUT_ENVIO + 1)
                     except Exception as exc:
                         espera = min(30, 2 ** registro["tentativas"])

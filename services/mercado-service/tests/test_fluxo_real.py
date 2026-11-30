@@ -137,7 +137,7 @@ def test_publico_e_autenticacao():
     assert httpx.get(f"{API}/health", timeout=3).json() == {"status": "up"}
     resposta = httpx.get(f"{API}/api/v1/mercado/produtos/{PRODUTO}/balanco", timeout=3)
     assert resposta.status_code == 401 and resposta.headers["www-authenticate"] == "Bearer"
-    assert "mercado_http_requisicoes_total" in httpx.get(f"{API}/metrics", timeout=3).text
+    assert "http_requests_total" in httpx.get(f"{API}/metrics", timeout=3).text
 
 
 def test_direta_ponta_a_ponta_com_entrega_repetida():

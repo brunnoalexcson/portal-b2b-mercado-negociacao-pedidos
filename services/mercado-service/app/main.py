@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 import fastapi
 
 from app.dominio import TOPICOS_CONSUMIDOS, Mercado
-from app.http import ContextoHttp, Metricas, configurar_http
+from app.http import CORRELACAO_HTTP, ContextoHttp, Metricas, configurar_http
 from app.jsonio import instante
 from app.portas import ChavesPublicas, Clock, ConfigMercado, EventBus, MercadoRepositorio
 
@@ -61,7 +61,8 @@ class FormatoJson(logging.Formatter):
         linha = {
             "timestamp": instante(datetime.fromtimestamp(registro.created, timezone.utc)),
             "level": registro.levelname, "service": "mercado-service",
-            "correlationId": getattr(registro, "correlationId", None), "message": registro.getMessage(),
+            "correlationId": getattr(registro, "correlationId", None) or CORRELACAO_HTTP.get(),
+            "message": registro.getMessage(),
         }
         for campo in CAMPOS_LOG:
             valor = getattr(registro, campo, None)
@@ -102,6 +103,7 @@ def criar_app_real() -> fastapi.FastAPI:
     from app.adaptadores.jwks import ChavesJwks
     from app.adaptadores.kafka import EventBusKafka
     from app.adaptadores.postgres import RepositorioPostgres
+    from app.adaptadores.telemetria import configurar_rastreamento
 
     configurar_logs(os.getenv("LOG_LEVEL", "INFO"))
     config = ler_config(os.environ)
@@ -111,6 +113,7 @@ def criar_app_real() -> fastapi.FastAPI:
                         os.getenv("KAFKA_GROUP_ID", "mercado-service-v1"), clock)
     app = create_app(bus, clock, repositorio, ChavesJwks(os.getenv("JWKS_URL", JWKS_PADRAO)), config,
                      os.getenv("JWT_ISSUER", "identity-service"), os.getenv("JWT_AUDIENCE", "b2b-platform"))
+    configurar_rastreamento(app)
     metricas = app.state.http.metricas
     bus.ao_dlt = lambda topico: metricas.consumo(topico, "dlt")
 

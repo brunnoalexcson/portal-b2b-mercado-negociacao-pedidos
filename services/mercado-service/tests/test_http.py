@@ -404,11 +404,14 @@ def test_ca58_saude_prontidao_e_metricas(api):
     api.get(f"/api/v1/mercado/produtos/{P}/balanco")
     resposta = api.cliente.get("/metrics")
     assert resposta.status_code == 200 and resposta.headers["content-type"].startswith("text/plain")
-    for nome in ("mercado_http_requisicoes_total", "mercado_http_latencia_segundos", "mercado_eventos_consumidos_total",
+    for nome in ("http_requests_total", "http_request_duration_seconds_bucket", "http_request_duration_seconds_sum",
+                 "http_request_duration_seconds_count", "mercado_eventos_consumidos_total",
                  "mercado_outbox_pendentes", "mercado_sugestoes_ativas 1.0"):
         assert nome in resposta.text
-    assert ('mercado_http_requisicoes_total{metodo="GET",rota="/api/v1/mercado/produtos/{produtoId}/balanco",'
-            'status="200"} 1.0') in resposta.text
+    assert ('http_requests_total{method="GET",path="/api/v1/mercado/produtos/{produtoId}/balanco",'
+            'service="mercado-service",status_code="200"} 1.0') in resposta.text
+    assert ('http_request_duration_seconds_count{method="GET",path="/api/v1/mercado/produtos/{produtoId}/balanco",'
+            'service="mercado-service"} 1.0') in resposta.text
     assert P not in resposta.text
 
 
