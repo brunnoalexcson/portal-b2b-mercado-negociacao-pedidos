@@ -1,8 +1,10 @@
 """Regressões de migração e concorrência com PostgreSQL real da demo."""
+import asyncio
 import os
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta, timezone
-from threading import Event
+from threading import Barrier, Event
+from types import SimpleNamespace
 from uuid import uuid4
 
 import psycopg
@@ -13,6 +15,11 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from app.adaptadores.postgres import PostgresRepositorio
+from app.adaptadores.kafka import KafkaEventBus
+from app.jsonio import dumps
+from app.main import create_app, reconciliar
+from app.portas import RepositorioIndisponivel
+from tests.dubles import Chaves, Relogio
 from tests.test_aceitacao import Ambiente
 
 pytestmark = pytest.mark.skipif(os.getenv("PEDIDOS_DEMO") != "1", reason="Requer PostgreSQL da demo")
@@ -42,6 +49,108 @@ def banco_isolado(monkeypatch):
 
 def migrar(revisao="head"):
     command.upgrade(Config("alembic.ini"), revisao)
+
+
+def test_duas_replicas_deduplicam_criacao_e_serializam_fechamento(banco_isolado):
+    _, url_app = banco_isolado
+    migrar()
+    repos = [PostgresRepositorio(url_app) for _ in range(2)]
+    buses = [KafkaEventBus(repo, "sem-rede", "teste") for repo in repos]
+    apps = [create_app(bus, Relogio(), repo, Chaves({})) for bus, repo in zip(buses, repos)]
+    for repo in repos:
+        repo.abrir()
+
+    def consumir(replica, evento):
+        buses[replica].handlers[evento["eventType"]](evento)
+
+    def concorrer(*tarefas):
+        barreira = Barrier(len(tarefas))
+
+        def iniciar(tarefa):
+            barreira.wait(timeout=5)
+            return tarefa()
+
+        with ThreadPoolExecutor(max_workers=len(tarefas)) as executor:
+            pendentes = [executor.submit(iniciar, tarefa) for tarefa in tarefas]
+            return [pendente.result(timeout=10) for pendente in pendentes]
+
+    try:
+        fixture = Ambiente()
+        solicitacao = fixture.solicitar(1)
+        consumir(0, fixture.oferta(1))
+        consumir(0, solicitacao)
+        projecao = fixture.produto()
+        repos[0].salvar_produto({**projecao["payload"], "timestamp": Relogio().now()})
+
+        copias = [solicitacao] * 5 + [{**solicitacao, "eventId": str(uuid4())}]
+        concorrer(*(lambda i=i, evento=evento: consumir(i % 2, evento) for i, evento in enumerate(copias)),
+                  *(lambda app=app: reconciliar(app) for app in apps))
+        with psycopg.connect(url_app) as conn:
+            assert conn.execute("SELECT count(*) FROM pedidos.pedido").fetchone() == (1,)
+            assert conn.execute("SELECT count(*) FROM pedidos.outbox WHERE topico = 'pedido_criado'").fetchone() == (1,)
+
+        negociacao = "deserto-concorrente"
+        pedido = {**solicitacao, "aggregateId": negociacao, "eventId": str(uuid4()),
+                  "payload": {**solicitacao["payload"], "negociacaoId": negociacao}}
+        deserto = fixture.enviar("negociacao_fechada", {"negociacaoId": negociacao, "tipo": "LEILAO",
+                                 "status": "DESERTO", "compradorId": None, "produtoId": projecao["aggregateId"],
+                                 "alocacoes": []})
+        concorrer(lambda: consumir(0, pedido), lambda: consumir(1, deserto))
+        with psycopg.connect(url_app) as conn:
+            assert conn.execute("SELECT count(*) FROM pedidos.pedido WHERE negociacao_id = %s AND status = 'CRIADO'",
+                                (negociacao,)).fetchone() == (0,)
+            assert conn.execute("SELECT status FROM pedidos.negociacao_encerrada WHERE negociacao_id = %s",
+                                (negociacao,)).fetchone() == ("DESERTO",)
+    finally:
+        for repo in repos:
+            repo.fechar()
+
+
+def test_falha_na_outbox_reverte_reserva_e_deixa_offset_para_reentrega(banco_isolado, monkeypatch):
+    _, url_app = banco_isolado
+    migrar()
+    repo = PostgresRepositorio(url_app)
+    bus = KafkaEventBus(repo, "sem-rede", "teste")
+    create_app(bus, Relogio(), repo, Chaves({}))
+    repo.abrir()
+    try:
+        fixture = Ambiente()
+        for evento in (fixture.produto(), fixture.oferta(1), fixture.solicitar(1)):
+            bus.handlers[evento["eventType"]](evento)
+        with psycopg.connect(url_app) as conn:
+            fixture.p[1], = conn.execute("SELECT pedido_id::text FROM pedidos.pedido").fetchone()
+        reserva = fixture.reservar(1)
+        mensagem = SimpleNamespace(topic=reserva["eventType"], partition=0, offset=5,
+                                   key=reserva["aggregateId"].encode(), value=dumps(reserva).encode())
+        gravar = repo.gravar_outbox
+
+        def falhar_depois_do_insert(*args):
+            gravar(*args)
+            raise RepositorioIndisponivel("falha transitória injetada após inserir na outbox")
+
+        confirmados = []
+
+        async def confirmar(offsets):
+            confirmados.extend(offsets.values())
+
+        consumidor = SimpleNamespace(commit=confirmar)
+        with monkeypatch.context() as patch:
+            patch.setattr(repo, "gravar_outbox", falhar_depois_do_insert)
+            assert asyncio.run(bus._tratar(None, consumidor, mensagem)) is False
+        assert confirmados == []
+        with psycopg.connect(url_app) as conn:
+            assert conn.execute("SELECT reserva_situacao, versao FROM pedidos.pedido").fetchone() == ("PENDENTE", 1)
+            assert conn.execute("SELECT count(*) FROM pedidos.outbox").fetchone() == (1,)
+            assert conn.execute("SELECT count(*) FROM pedidos.processed_events WHERE event_id=%s",
+                                (reserva["eventId"],)).fetchone() == (0,)
+            assert conn.execute("SELECT count(*) FROM pedidos.pedido_historico").fetchone() == (1,)
+        assert asyncio.run(bus._tratar(None, consumidor, mensagem)) is True
+        assert confirmados == [6]
+        with psycopg.connect(url_app) as conn:
+            assert conn.execute("SELECT reserva_situacao, versao FROM pedidos.pedido").fetchone() == ("CONFIRMADA", 2)
+            assert conn.execute("SELECT count(*) FROM pedidos.outbox").fetchone() == (2,)
+    finally:
+        repo.fechar()
 
 
 def test_migracao_incremental_preserva_produtos_e_exige_revisao_atual(banco_isolado):

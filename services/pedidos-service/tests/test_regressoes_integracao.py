@@ -5,14 +5,57 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from aiokafka.errors import KafkaConnectionError
 
 from app import contratos
+from app.adaptadores import kafka
 from app.adaptadores.kafka import KafkaEventBus
 from app.main import create_app, reconciliar
 from app.servico import original_dlt
 from app.jsonio import dumps
 from tests.dubles import Chaves, Relogio, Repositorio
 from tests.test_aceitacao import Ambiente, PROD
+
+
+@pytest.mark.parametrize("falha", [KafkaConnectionError("broker indisponível"), TimeoutError()])
+def test_prontidao_kafka_volta_quando_metadados_voltam(falha, monkeypatch):
+    async def executar():
+        broker_voltou = asyncio.Event()
+        consulta_falhou = asyncio.Event()
+        consumo_retomado = asyncio.Event()
+        bus = KafkaEventBus(None, "sem-rede", "teste")
+
+        class Consumidor:
+            async def start(self):
+                pass
+
+            async def topics(self):
+                if not broker_voltou.is_set():
+                    consulta_falhou.set()
+                    raise falha
+                return set(contratos.CONSUMIDOS) | set(contratos.PUBLICADOS)
+
+            async def getmany(self, **kwargs):
+                consumo_retomado.set()
+                await asyncio.Future()
+
+            async def stop(self):
+                pass
+
+        monkeypatch.setattr(kafka, "AIOKafkaConsumer", lambda *args, **kwargs: Consumidor())
+        bus._verificado_em = kafka.time.monotonic() - 4
+        tarefa = asyncio.create_task(bus._consumir(None))
+        try:
+            await asyncio.wait_for(consulta_falhou.wait(), timeout=2)
+            assert not bus.disponivel()
+            broker_voltou.set()
+            await asyncio.wait_for(consumo_retomado.wait(), timeout=3)
+            assert bus.disponivel()
+        finally:
+            tarefa.cancel()
+            await asyncio.gather(tarefa, return_exceptions=True)
+
+    asyncio.run(executar())
 
 
 @pytest.mark.parametrize("valor", ["1E+1000000", "0.010000000000000000000000000001", "1E-1000100"])

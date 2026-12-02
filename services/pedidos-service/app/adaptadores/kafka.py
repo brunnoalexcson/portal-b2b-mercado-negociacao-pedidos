@@ -94,11 +94,20 @@ class KafkaEventBus:
         consumidor = AIOKafkaConsumer(*self.handlers, bootstrap_servers=self.servidores, group_id=self.grupo,
                                       enable_auto_commit=False, auto_offset_reset="earliest",
                                       request_timeout_ms=5000)
-        await consumidor.start()
         try:
+            await consumidor.start()
             while True:
                 if time.monotonic() - self._verificado_em >= 3:
-                    topicos = await asyncio.wait_for(consumidor.topics(), timeout=2)
+                    try:
+                        topicos = await asyncio.wait_for(consumidor.topics(), timeout=2)
+                    except (KafkaError, TimeoutError) as exc:
+                        if self.disponivel():
+                            log.warning("Kafka indisponível; nova verificação de tópicos: %s", type(exc).__name__)
+                        self._verificado_em = float("-inf")
+                        # A biblioteca já tenta reconectar. Fechar o consumidor aqui pode bloquear
+                        # no encerramento do grupo e interromper a recuperação.
+                        await asyncio.sleep(1)
+                        continue
                     if not NECESSARIOS <= topicos:
                         raise RuntimeError("Tópicos de Pedidos não provisionados: "
                                            + ", ".join(sorted(NECESSARIOS - topicos)))
@@ -111,6 +120,7 @@ class KafkaEventBus:
                             await asyncio.sleep(5)
                             break
         finally:
+            self._verificado_em = float("-inf")
             await consumidor.stop()
 
     async def _tratar(self, produtor, consumidor, mensagem):
