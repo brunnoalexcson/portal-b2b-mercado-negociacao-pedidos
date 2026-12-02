@@ -1,6 +1,7 @@
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import timedelta
 from uuid import UUID
 
 from psycopg import Error as ErroPostgres
@@ -179,6 +180,41 @@ class Postgres:
             (escopo, registro["hashCorpo"], registro["status"], dumps(registro["corpo"]),
              registro["location"], registro["criadoEm"]),
         )
+
+    # expurgo
+
+    def expurgar(self, agora):
+        consultas = (
+            (
+                "DELETE FROM negociacao.idempotency_keys WHERE ctid IN ("
+                "SELECT ctid FROM negociacao.idempotency_keys WHERE criado_em < %s LIMIT 1000)",
+                # a janela de validade da chave de idempotência HTTP é de 24 h
+                agora - timedelta(hours=24),
+            ),
+            (
+                "DELETE FROM negociacao.processed_events WHERE ctid IN ("
+                "SELECT ctid FROM negociacao.processed_events WHERE processado_em < %s LIMIT 1000)",
+                # os tópicos retêm mensagens por 7 dias; apagar antes permitiria reprocessar uma reentrega
+                agora - timedelta(days=8),
+            ),
+            (
+                "DELETE FROM negociacao.outbox WHERE ctid IN ("
+                "SELECT ctid FROM negociacao.outbox "
+                "WHERE confirmado_em IS NOT NULL AND confirmado_em < %s LIMIT 1000)",
+                # eventos confirmados há mais de 24 h já foram entregues; pendentes nunca saem
+                agora - timedelta(hours=24),
+            ),
+        )
+        total = 0
+        for sql, limite in consultas:
+            while True:
+                # lotes de 1000 em transações curtas evitam locks longos nas tabelas
+                with self.transacao():
+                    removidas = self.conexao().execute(sql, (limite,)).rowcount
+                total += removidas
+                if removidas < 1000:
+                    break
+        return total
 
     def _inserir(self, tabela, colunas, registro):
         self.conexao().execute(

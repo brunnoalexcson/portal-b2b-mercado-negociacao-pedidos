@@ -11,6 +11,7 @@ import psycopg
 import pytest
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 
+from app.adaptadores.postgres import Postgres
 from app.jsonio import dumps, formato_json, loads
 
 pytestmark = pytest.mark.skipif(os.getenv("NEGOCIACAO_DEMO") != "1", reason="só no compose.demo.yml")
@@ -662,4 +663,75 @@ def test_encerramento_automatico_e_rateio_no_leilao():
         ],
     }
     assert sum(a["valorTotal"] for a in fechada["payload"]["alocacoes"]) == D("2600.00")
+
+
+def test_expurgo_remove_apenas_registros_antigos():
+    agora = datetime.now(timezone.utc)
+    idem_antiga = f"expurgo-antiga-{uuid4().hex}"
+    idem_recente = f"expurgo-recente-{uuid4().hex}"
+    ev_antigo = str(uuid4())
+    ev_recente = str(uuid4())
+    outbox_antiga = str(uuid4())
+    outbox_recente = str(uuid4())
+    outbox_pendente = str(uuid4())
+
+    with psycopg.connect(DSN) as conexao:
+        conexao.execute(
+            "INSERT INTO negociacao.idempotency_keys (escopo, hash_corpo, status, corpo, criado_em) "
+            "VALUES (%s, 'h1', 201, '{}', %s), (%s, 'h2', 201, '{}', %s)",
+            (idem_antiga, agora - timedelta(hours=25), idem_recente, agora),
+        )
+        conexao.execute(
+            "INSERT INTO negociacao.processed_events (source, event_id, topico, processado_em) "
+            "VALUES ('teste-expurgo', %s, 'lance_realizado', %s), "
+            "('teste-expurgo', %s, 'lance_realizado', %s)",
+            (ev_antigo, agora - timedelta(days=9), ev_recente, agora),
+        )
+        conexao.execute(
+            "INSERT INTO negociacao.outbox "
+            "(event_id, topico, chave, envelope, proximo_envio, confirmado_em, criado_em) "
+            "VALUES (%s, 'lance_realizado', 'k1', '{}'::jsonb, %s, %s, %s), "
+            "(%s, 'lance_realizado', 'k2', '{}'::jsonb, %s, %s, %s), "
+            "(%s, 'lance_realizado', 'k3', '{}'::jsonb, %s, NULL, %s)",
+            (
+                outbox_antiga, agora - timedelta(hours=25), agora - timedelta(hours=25),
+                agora - timedelta(hours=25),
+                outbox_recente, agora, agora, agora,
+                # proximo_envio no futuro evita que as réplicas publiquem e confirmem a linha durante o teste
+                outbox_pendente, agora + timedelta(hours=1), agora - timedelta(hours=25),
+            ),
+        )
+
+    repositorio = Postgres(DSN)
+    try:
+        removidas = repositorio.expurgar(datetime.now(timezone.utc))
+    finally:
+        repositorio.fechar()
+
+    assert removidas >= 3
+
+    with psycopg.connect(DSN) as conexao:
+        restantes_idem = {
+            r[0] for r in conexao.execute(
+                "SELECT escopo FROM negociacao.idempotency_keys WHERE escopo = ANY(%s)",
+                ([idem_antiga, idem_recente],),
+            ).fetchall()
+        }
+        restantes_ev = {
+            r[0] for r in conexao.execute(
+                "SELECT event_id FROM negociacao.processed_events WHERE event_id = ANY(%s)",
+                ([ev_antigo, ev_recente],),
+            ).fetchall()
+        }
+        restantes_outbox = {
+            str(r[0]) for r in conexao.execute(
+                "SELECT event_id FROM negociacao.outbox WHERE event_id = ANY(%s::uuid[])",
+                ([outbox_antiga, outbox_recente, outbox_pendente],),
+            ).fetchall()
+        }
+        conexao.execute("DELETE FROM negociacao.outbox WHERE event_id = %s::uuid", (outbox_pendente,))
+
+    assert restantes_idem == {idem_recente}
+    assert restantes_ev == {ev_recente}
+    assert restantes_outbox == {outbox_recente, outbox_pendente}
 

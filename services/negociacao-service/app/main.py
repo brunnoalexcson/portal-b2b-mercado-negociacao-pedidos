@@ -63,11 +63,22 @@ class LogJson(logging.Formatter):
 
 
 async def agendar(app):
+    ultimo_expurgo = float("-inf")
     while True:
         try:
             await asyncio.to_thread(executar_prazos, app)
         except Exception:
             log.exception("Falha ao processar os prazos")
+        # o expurgo roda a cada 1 h para conter o crescimento das tabelas auxiliares
+        if time.monotonic() - ultimo_expurgo >= 3600:
+            ultimo_expurgo = time.monotonic()
+            try:
+                removidas = await asyncio.to_thread(app.state.repositorio.expurgar, app.state.clock.now())
+            except Exception:
+                log.exception("Falha ao expurgar registros antigos")
+            else:
+                if removidas:
+                    log.info("Expurgo concluído: %d registros removidos", removidas)
         await asyncio.sleep(1)
 
 

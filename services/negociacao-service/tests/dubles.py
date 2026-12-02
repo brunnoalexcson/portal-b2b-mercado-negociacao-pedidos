@@ -1,7 +1,7 @@
 """Dublês em memória das portas do §5.1 para os testes de aceitação."""
 import copy
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -275,3 +275,15 @@ class Repositorio:
     def salvar_idempotencia(self, escopo: str, registro: dict) -> None:
         self._exigir_transacao("salvar_idempotencia")
         self._dados["idempotencia"][escopo] = _copia(registro)
+
+    # expurgo
+
+    def expurgar(self, agora: datetime) -> int:
+        self._checar("expurgar")
+        # a janela de validade da chave de idempotência HTTP é de 24 h
+        limite = utc(agora) - timedelta(hours=24)
+        expiradas = [escopo for escopo, reg in self._dados["idempotencia"].items()
+                     if utc(reg["criadoEm"]) < limite]
+        for escopo in expiradas:
+            del self._dados["idempotencia"][escopo]
+        return len(expiradas)
