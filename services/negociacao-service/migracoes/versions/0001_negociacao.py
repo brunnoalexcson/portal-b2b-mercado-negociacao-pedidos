@@ -10,7 +10,24 @@ TABELAS = ("processo_negociacao", "oferta_leilao", "lance", "proposta", "idempot
 
 
 def upgrade():
-    # tabelas de exemplo do kit, vazias e com nomes iguais aos deste serviço
+    # tabelas de exemplo do kit, com nomes iguais aos deste serviço; com linhas, a migração para em vez de apagar
+    op.execute("""
+        DO $$
+        DECLARE
+          t text;
+          tem_linhas boolean;
+        BEGIN
+          FOREACH t IN ARRAY ARRAY['negociacao', 'lance', 'idempotency_keys', 'processed_events'] LOOP
+            IF to_regclass('negociacao.' || t) IS NOT NULL THEN
+              EXECUTE 'SELECT EXISTS (SELECT 1 FROM negociacao.' || quote_ident(t) || ')' INTO tem_linhas;
+              IF tem_linhas THEN
+                RAISE EXCEPTION USING MESSAGE =
+                  'negociacao.' || t || ' tem dados; a migração 0001 não apaga tabelas com linhas';
+              END IF;
+            END IF;
+          END LOOP;
+        END $$
+    """)
     op.execute("""
         DROP TABLE IF EXISTS negociacao.negociacao, negociacao.lance,
           negociacao.idempotency_keys, negociacao.processed_events
