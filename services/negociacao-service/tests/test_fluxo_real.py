@@ -138,23 +138,25 @@ def leilao_iniciado(negociacao_id: str, duracao: timedelta = timedelta(hours=2))
     })
 
 
-async def _publicar(mensagens):
+async def _publicar(mensagens, cabecalhos=None):
     produtor = AIOKafkaProducer(bootstrap_servers=KAFKA, acks="all")
     await produtor.start()
     try:
         for mensagem in mensagens:
             await produtor.send_and_wait(
                 mensagem["eventType"], dumps(mensagem).encode(), key=mensagem["aggregateId"].encode(),
+                headers=cabecalhos,
             )
     finally:
         await produtor.stop()
 
 
-def publicar(*mensagens):
-    asyncio.run(_publicar(mensagens))
+def publicar(*mensagens, cabecalhos=None):
+    asyncio.run(_publicar(mensagens, cabecalhos))
 
 
-async def _ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float = 0.0, minimo: int = 1):
+async def _ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float = 0.0, minimo: int = 1,
+               cabecalhos: bool = False):
     consumidor = AIOKafkaConsumer(topico, bootstrap_servers=KAFKA, group_id=None, auto_offset_reset="earliest")
     await consumidor.start()
     encontrados = []
@@ -167,7 +169,8 @@ async def _ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float 
                 for mensagem in mensagens:
                     valor = loads(mensagem.value.decode("utf-8"))
                     if filtro(valor):
-                        encontrados.append((mensagem.key.decode("utf-8"), valor))
+                        encontrados.append((mensagem.key.decode("utf-8"), valor)
+                                           + ((dict(mensagem.headers),) if cabecalhos else ()))
             if len(encontrados) >= minimo:
                 if esperar_extras <= 0:
                     return encontrados
@@ -180,8 +183,9 @@ async def _ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float 
         await consumidor.stop()
 
 
-def ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float = 0.0, minimo: int = 1):
-    return asyncio.run(_ler(topico, filtro, limite, esperar_extras, minimo))
+def ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float = 0.0, minimo: int = 1,
+        cabecalhos: bool = False):
+    return asyncio.run(_ler(topico, filtro, limite, esperar_extras, minimo, cabecalhos))
 
 
 def token(empresa: str, escopo: str = "BUYER") -> str:
@@ -248,6 +252,19 @@ def test_abertura_e_confirmacao_de_reserva_na_direta():
         else None,
     )
     assert confirmada["acoesPermitidas"] == ["PROPOR", "ACEITAR", "RECUSAR"]
+
+
+def test_traceparent_vai_do_evento_recebido_ao_publicado():
+    """O pedido temporário continua o rastreamento do evento do Mercado, só no cabeçalho Kafka."""
+    negociacao_id = str(uuid4())
+    pai = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+    publicar(modo_direta(negociacao_id, compra_imediata=False), cabecalhos=[("traceparent", pai.encode())])
+
+    [(_, solicitado, cabecalhos)] = ler(
+        "pedido_temporario_solicitado", lambda v: v.get("aggregateId") == negociacao_id, cabecalhos=True,
+    )
+    assert cabecalhos["traceparent"].decode().split("-")[1] == pai.split("-")[1]
+    assert "traceparent" not in solicitado
 
 
 def test_compra_imediata_com_cinco_entregas_repetidas():
@@ -611,11 +628,13 @@ def test_encerramento_automatico_e_rateio_no_leilao():
     assert loads(get_negociacao(leilao_id, jwt_comprador_a).text)["compradorId"] == "OCULTO"
 
     fechamentos = ler(
-        "negociacao_fechada", lambda v: v.get("aggregateId") == leilao_id, esperar_extras=1.5,
+        "negociacao_fechada", lambda v: v.get("aggregateId") == leilao_id, esperar_extras=1.5, cabecalhos=True,
     )
     assert len(fechamentos) == 1
-    chave, fechada = fechamentos[0]
+    chave, fechada, cabecalhos = fechamentos[0]
     assert chave == leilao_id
+    # encerrado pelo prazo, sem evento de origem: o fechamento abre o próprio rastreamento
+    assert "traceparent" not in fechada and cabecalhos["traceparent"].startswith(b"00-")
     assert fechada["payload"] == {
         "negociacaoId": leilao_id,
         "tipo": "LEILAO",

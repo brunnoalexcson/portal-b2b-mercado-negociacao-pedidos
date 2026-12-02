@@ -184,10 +184,11 @@ async def escrever(request, negociacao_url, acao, validar, status, escopos=ESCOP
 def configurar_http(app):
     # registro por aplicação: duas apps no mesmo processo não somam métricas
     registro = CollectorRegistry()
-    requisicoes = Counter("http_requests_total", "Requisições HTTP.", ["metodo", "rota", "status"],
+    # nomes e rótulos do guia de observabilidade do kit
+    requisicoes = Counter("http_requests_total", "Requisições HTTP.", ["service", "method", "path", "status_code"],
                           registry=registro)
-    duracao = Histogram("http_request_duration_seconds", "Duração das requisições HTTP.", ["metodo", "rota"],
-                        registry=registro)
+    duracao = Histogram("http_request_duration_seconds", "Duração das requisições HTTP.",
+                        ["service", "method", "path"], registry=registro)
 
     @app.middleware("http")
     async def observar(request, call_next):
@@ -202,8 +203,8 @@ def configurar_http(app):
             rota = request.scope.get("route")
             # caminho sem rota fica com rótulo fixo para não abrir uma série por URL
             modelo = rota.path if rota else "(sem rota)"
-            requisicoes.labels(request.method, modelo, str(status)).inc()
-            duracao.labels(request.method, modelo).observe(time.perf_counter() - inicio)
+            requisicoes.labels(SERVICO, request.method, modelo, str(status)).inc()
+            duracao.labels(SERVICO, request.method, modelo).observe(time.perf_counter() - inicio)
             # linha de acesso aqui, e não no uvicorn, para sair com o correlationId
             # saúde é verificada a cada 2 s por réplica: só em DEBUG, para não encher o log
             nivel = logging.DEBUG if request.url.path.startswith("/health") else logging.INFO

@@ -6,8 +6,11 @@ from uuid import NAMESPACE_URL, uuid5
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from aiokafka.errors import KafkaError
+from opentelemetry import trace
 from psycopg.types.json import Jsonb
 
+from app.adaptadores.telemetria import cabecalhos_kafka, span_consumo, traceparent_atual
+from app.http import SERVICO
 from app.jsonio import dumps, loads
 from app.portas import RepositorioIndisponivel
 
@@ -26,10 +29,17 @@ class Kafka:
         self.faltando = set()
 
     def publish(self, topic, key, message):
+        traceparent = traceparent_atual()
+        if traceparent is None:
+            # evento sem origem, como o encerramento pelo prazo: abre um rastreamento só para ele
+            with trace.get_tracer(SERVICO).start_as_current_span(f"kafka.publish {topic}",
+                                                                 kind=trace.SpanKind.PRODUCER):
+                traceparent = traceparent_atual()
         # grava na outbox pela conexão da transação; o publicador envia depois do commit
         self.repositorio.conexao().execute(
-            "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
-            (message["eventId"], topic, key, Jsonb(message, dumps=dumps)),
+            "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope, traceparent)"
+            " VALUES (%s, %s, %s, %s, %s)",
+            (message["eventId"], topic, key, Jsonb(message, dumps=dumps), traceparent),
         )
 
     def subscribe(self, topic, handler):
@@ -101,21 +111,23 @@ class Kafka:
                 await consumidor._client.close()
 
     async def _entregar(self, consumidor, produtor, mensagem):
-        particao = TopicPartition(mensagem.topic, mensagem.partition)
-        try:
-            dados = loads(mensagem.value.decode("utf-8"))
-        except (ValueError, RecursionError, AttributeError):
-            await self._dlt(produtor, mensagem)
-        else:
+        # o evento publicado pelo handler herda o traceparent recebido
+        with span_consumo(mensagem.topic, mensagem.headers):
+            particao = TopicPartition(mensagem.topic, mensagem.partition)
             try:
-                await asyncio.to_thread(self.handlers[mensagem.topic], dados)
-            except RepositorioIndisponivel:
-                log.warning("Banco indisponível; mensagem reentregue em 5 s: %s:%s:%s",
-                            mensagem.topic, mensagem.partition, mensagem.offset)
-                consumidor.seek(particao, mensagem.offset)
-                await asyncio.sleep(5)
-                return
-        await consumidor.commit({particao: mensagem.offset + 1})
+                dados = loads(mensagem.value.decode("utf-8"))
+            except (ValueError, RecursionError, AttributeError):
+                await self._dlt(produtor, mensagem)
+            else:
+                try:
+                    await asyncio.to_thread(self.handlers[mensagem.topic], dados)
+                except RepositorioIndisponivel:
+                    log.warning("Banco indisponível; mensagem reentregue em 5 s: %s:%s:%s",
+                                mensagem.topic, mensagem.partition, mensagem.offset)
+                    consumidor.seek(particao, mensagem.offset)
+                    await asyncio.sleep(5)
+                    return
+            await consumidor.commit({particao: mensagem.offset + 1})
 
     async def _dlt(self, produtor, mensagem):
         # bytes que não são JSON: sem aggregateId nem eventId de origem, a chave é "desconhecido"
@@ -134,7 +146,8 @@ class Kafka:
             },
         }
         await asyncio.wait_for(
-            produtor.send_and_wait("negociacao.dlt", dumps(falha).encode(), key=b"desconhecido"), timeout=5,
+            produtor.send_and_wait("negociacao.dlt", dumps(falha).encode(), key=b"desconhecido",
+                                   headers=cabecalhos_kafka(traceparent_atual())), timeout=5,
         )
 
     async def _publicar_outbox(self, produtor):
@@ -153,7 +166,7 @@ class Kafka:
             conn = self.repositorio.conexao()
             # só sai o pendente mais antigo de cada chave: um reagendado segura os seguintes da mesma negociação
             evento = conn.execute("""
-                SELECT event_id, topico, chave, envelope, tentativas FROM negociacao.outbox o
+                SELECT event_id, topico, chave, envelope, tentativas, traceparent FROM negociacao.outbox o
                 WHERE confirmado_em IS NULL AND proximo_envio <= now()
                   AND NOT EXISTS (SELECT 1 FROM negociacao.outbox a WHERE a.chave = o.chave
                                   AND a.confirmado_em IS NULL AND a.sequencia < o.sequencia)
@@ -164,6 +177,7 @@ class Kafka:
             # o registro fica bloqueado durante o envio: a outra réplica não envia o mesmo eventId junto
             envio = asyncio.run_coroutine_threadsafe(produtor.send_and_wait(
                 evento["topico"], dumps(evento["envelope"]).encode(), key=evento["chave"].encode(),
+                headers=cabecalhos_kafka(evento["traceparent"]),
             ), laco)
             try:
                 envio.result(timeout=5)

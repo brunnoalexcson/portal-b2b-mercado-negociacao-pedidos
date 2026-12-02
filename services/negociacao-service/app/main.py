@@ -95,6 +95,8 @@ def criar_app_real() -> FastAPI:
         ChavesJwks(os.getenv("JWKS_URL", "http://usuarios-service:8101/.well-known/jwks.json")),
         os.getenv("JWT_ISSUER", "identity-service"), os.getenv("JWT_AUDIENCE", "b2b-platform"),
     )
+    from app.adaptadores.telemetria import configurar_rastreamento
+    configurar_rastreamento(app)
 
     @asynccontextmanager
     async def ciclo(_app):

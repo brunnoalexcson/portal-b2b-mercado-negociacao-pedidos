@@ -48,7 +48,9 @@ class Postgres:
     def disponivel(self):
         try:
             with self.pool.connection() as conn:
-                return conn.execute("SELECT 1 FROM negociacao.alembic_version").fetchone() is not None
+                # a partir da 0003 a outbox grava o traceparent; antes dela, publicar um evento falharia
+                return conn.execute("SELECT 1 FROM negociacao.alembic_version WHERE version_num >= '0003'"
+                                    ).fetchone() is not None
         except (ErroPostgres, PoolTimeout):
             return False
 
