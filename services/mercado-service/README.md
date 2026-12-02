@@ -108,7 +108,7 @@ O [override](compose.mercado.yml) troca o build de `app1-mercado` e `app2-mercad
 
 ## Deploy na AWS (ambiente de integração do kit)
 
-O workflow `.github/workflows/deploy-mercado.yml`, na raiz do repositório do grupo, segue o modelo do kit, como o do Pedidos e o da Negociação. Ele constrói a imagem `runtime` a partir de `services/mercado-service` e publica em `app1` e `app2` a cada push na `main` que mexa nessa pasta. Também dá para rodar manualmente, em **Actions → Run workflow**.
+O workflow `.github/workflows/deploy-mercado.yml`, na raiz do repositório do grupo, segue o modelo do kit e, como o do Pedidos, roda os testes antes de publicar ([issue #47](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/47)): o build do serviço `teste` do [`compose.demo.yml`](compose.demo.yml), no alvo `test` do Dockerfile, roda a suíte, e o `run` executa o fluxo real (`tests/test_fluxo_real.py`) com PostgreSQL, Redpanda, o Identity de demonstração e as duas réplicas atrás do gateway. Se algum teste falhar, nada é publicado. Com os testes verdes, o workflow constrói a imagem `runtime` a partir de `services/mercado-service` e publica em `app1` e `app2` a cada push na `main` que mexa nessa pasta. Também dá para rodar manualmente, em **Actions → Run workflow**. Das 00:00 às 09:50 (horário de Brasília), as EC2 e o RDS do kit ficam desligados pelo agendamento da Infra: um push nesse horário falha no passo do SSM, mesmo com os testes verdes.
 
 O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DATABASE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `PORT` e, para a observabilidade, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT` e `ENVIRONMENT`.
 

@@ -39,6 +39,20 @@ jobs:
       - name: Checkout do codigo
         uses: actions/checkout@v4
 
+      # Issue #47: os testes rodam antes de qualquer passo da AWS; se algum falhar, nada e publicado.
+      # O build do servico `teste` (alvo `test` do Dockerfile) roda a suite do Mercado, e o `run`
+      # executa o fluxo real com PostgreSQL, Redpanda, Identity de demonstracao e as duas replicas.
+      - name: Testar Mercado com PostgreSQL e Redpanda
+        run: |
+          docker compose -p mercado-ci -f services/mercado-service/compose.demo.yml up -d --build gateway
+          docker compose -p mercado-ci -f services/mercado-service/compose.demo.yml run --build --rm --no-deps teste
+
+      - name: Encerrar ambiente de teste
+        if: always()
+        run: |
+          docker compose -p mercado-ci -f services/mercado-service/compose.demo.yml logs --tail 40 migrar app1 app2
+          docker compose -p mercado-ci -f services/mercado-service/compose.demo.yml down --volumes
+
       - name: Configurar credenciais AWS
         uses: aws-actions/configure-aws-credentials@v4
         with:
