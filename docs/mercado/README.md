@@ -4,13 +4,13 @@ Responsável: Brunno Alexcson. Porta `8105`, rotas `/api/v1/mercado`, schema Pos
 
 O serviço acompanha, por produto, a oferta disponível e a demanda aberta do portal e decide como cada compra é negociada: negociação direta entre um comprador e a oferta que ele escolher, ou leilão em lote quando a demanda supera a oferta e os fornecedores aceitam a sugestão de leilão. É o bloco 5 do diagrama da arquitetura ("calcula oferta vs demanda, define modo de negociação, inicia leilões quando necessário").
 
-## Situação em 30/11/2026 (v0.15)
+## Situação em 02/12/2026 (v0.16)
 
 | Item | Situação |
 |---|---|
-| Especificação (ESP-MRC-001 v0.15) | Em revisão no modelo ERS-LLM v1.2 do QA, pronta para o gate G1 (17 RFs, 59 CAs, decisões DG-01 a DG-70); submissão por issue no repositório do QA |
+| Especificação (ESP-MRC-001 v0.16) | Em revisão no modelo ERS-LLM v1.2 do QA, pronta para o gate G1 (17 RFs, 59 CAs, decisões DG-01 a DG-70); submissão por issue no repositório do QA |
 | Contratos de eventos | Schemas JSON e exemplos validados para os 12 tópicos; conferidos contra os contratos do Pedidos e do Fornecimento |
-| Código (`services/mercado-service/`) | Implementado na estrutura do `pedidos-service`: 211 testes automatizados (Python 3.12, no build Docker) e fluxo real validado na demonstração local com duas réplicas, Redpanda e PostgreSQL. [Teste integrado no kit local](../../services/negociacao-service/validacao/relatorio-integrado.md) com Negociação e Pedidos aprovado em 28/11 e 29/11 (caminhos de sucesso e negativos, DLTs vazias). Deploy na AWS do kit pelo workflow `deploy-mercado.yml`, no modelo do Pedidos e da Negociação; o serviço está no servidor, e o funcionamento completo lá depende da Infra (INT-MRC-03). Falta a evidência de concorrência com duas réplicas reais para os RNFs no gate G2 |
+| Código (`services/mercado-service/`) | Implementado na estrutura do `pedidos-service`: 211 testes automatizados (Python 3.12, no build Docker) e fluxo real validado na demonstração local com duas réplicas, Redpanda e PostgreSQL. [Teste integrado no kit local](../../services/negociacao-service/validacao/relatorio-integrado.md) com Negociação e Pedidos aprovado em 28/11 e 29/11 (caminhos de sucesso e negativos, DLTs vazias). Deploy na AWS do kit pelo workflow `deploy-mercado.yml`, no modelo do Pedidos e da Negociação; o serviço está no servidor, e o funcionamento completo lá depende da Infra (INT-MRC-03) e do grupo de Banco de Dados (INT-MRC-06). Falta a evidência de concorrência com duas réplicas reais para os RNFs no gate G2 |
 | Alinhamento com Pedidos | Fechado em 19/11 (INT-MRC-02): a ESP-PED-001 não muda |
 | Alinhamento com Fornecimento e Produtos | Fechado em 25/11 (INT-MRC-05): o contrato de eventos v2.5 (23/11) registra o Mercado como consumidor dos 5 eventos de produto e oferta; o documento de requisitos (v0.13) e a ESP-PRD-001 (v2.3) foram alinhados no PR #45 e a issue #44 de `davicalvarenga/Sistema-MicServ-SD` foi fechada |
 | Alinhamento com Compra e Demanda | Fechado em 26/11 (INT-MRC-04): as issues [#1](https://github.com/LuccaStuart/portal-b2b-compra-demanda/issues/1) e [#2](https://github.com/LuccaStuart/portal-b2b-compra-demanda/issues/2) foram respondidas, com todos os pedidos aceitos. A demanda não é editável na v1 e não haverá evento de expiração |
@@ -89,7 +89,7 @@ Segue o diagrama: o Mercado inicia os leilões e publica `modo_negociacao_defini
 
 | Grupo | Pendência |
 |---|---|
-| Infra | [Issue #6](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/6), aberta em 26/11 (INT-MRC-03). No kit em 30/11 (`0db9f36`): `produto_atualizado` e `fornecimento_atualizado` criados; faltam `demanda_cancelada`, os consumidores de `lance_realizado` e `negociacao_fechada` no CONTRACTS.md e a limpeza das tabelas de exemplo do schema mercado |
-| Banco de Dados | Validar as tabelas do §6.1 e os tipos decimais (o DR-BD-002 não tem tabelas do Mercado); pedir por issue em [zzMaverick/BDSD](https://github.com/zzMaverick/BDSD) (INT-MRC-06) |
+| Infra | [Issue #9](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/9), aberta em 01/12, que substitui a [#6](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/6) (INT-MRC-03). No kit em 01/12 (`e36991a`): falta criar `demanda_cancelada` (produtor `demanda-service`, combinado na [issue #2 do Compra e Demanda](https://github.com/LuccaStuart/portal-b2b-compra-demanda/issues/2)) e, no CONTRACTS.md, tirar o Mercado de `lance_realizado` (fica sem consumidor na v1, DG-41) e incluí-lo em `negociacao_fechada` |
+| Banco de Dados | [Issue #4](https://github.com/zzMaverick/BDSD/issues/4) em `zzMaverick/BDSD`, aberta em 01/12 (INT-MRC-06): versionar em `migrations/` o DDL idempotente do schema `mercado` (migrações `0001` a `0003`, testado no PostgreSQL 17.6) e registrar que o Mercado não usa as tabelas do `public` do DR-BD-002 |
 | UX/UI | Telas de vitrine, sugestão de leilão e contexto do leilão |
 | QA | Revisar a ESP-MRC-001 v0.15 no gate G1; submissão por issue no [repositório do QA](https://github.com/AmandaBfa/AED---Processo-e-Artefato-SD-) (INT-MRC-09) |

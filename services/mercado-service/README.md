@@ -1,6 +1,6 @@
 # Mercado (Matching Engine) do Portal B2B
 
-Implementação da [ESP-MRC-001 v0.15](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas, calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
+Implementação da [ESP-MRC-001 v0.16](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas, calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
 
 ## Estrutura
 
@@ -117,9 +117,9 @@ Observabilidade, como no guia do kit (`docs/GUIA-OBSERVABILIDADE-GRUPOS.md`): lo
 | Variável | Sem ela |
 |---|---|
 | `JWKS_URL` | Usa `http://usuarios-service:8101/.well-known/jwks.json` (Identity na rede interna da AWS) |
-| `MIGRATION_DATABASE_URL` (role `portal_ddl`) | O container não migra; a Infra precisa aplicar as migrações `0001`, `0002` e `0003` |
+| `MIGRATION_DATABASE_URL` (role `portal_ddl`) | O container não migra. Na AWS, o DDL do schema `mercado` (migrações `0001` a `0003`) fica com o grupo de Banco de Dados ([issue #4 do BDSD](https://github.com/zzMaverick/BDSD/issues/4)) |
 | `KAFKA_GROUP_ID` | `mercado-service-v1` |
 
 Quando `MIGRATION_DATABASE_URL` existe, o container roda `alembic upgrade head` antes de subir. Uma trava no banco serializa as duas réplicas.
 
-Os tópicos `produto_atualizado`, `fornecimento_atualizado` e `demanda_cancelada` ainda não estão entre os oficiais do kit (issue #6 do kit): até a Infra criá-los, o `/health/ready` responde 503.
+O tópico `demanda_cancelada` ainda não está entre os oficiais do kit ([issue #9 do kit](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/9)): até a Infra criá-lo, o `/health/ready` responde 503. O `/health/ready` também exige o schema `mercado` com a migração `0003`, aplicada na AWS pelo grupo de Banco de Dados.
