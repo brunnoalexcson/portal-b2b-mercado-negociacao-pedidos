@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from app.contratos import CONSUMIDOS, instante_txt
 from app.http import configurar_http
 from app.portas import ChavesPublicas, Clock, EventBus, PedidosRepositorio
-from app.servico import Metricas, Servico
+from app.servico import Metricas, NOME_SERVICO, Servico
 
 log = logging.getLogger("pedidos")
 # DECISÃO: sem JWKS_URL (o docker-compose.aws.yml do kit não injeta), usa a JWKS do usuarios-service na rede interna.
@@ -53,9 +53,9 @@ class LogJson(logging.Formatter):
     EXTRAS = ("correlationId", "eventId", "pedidoId", "negociacaoId", "codigo")
 
     def format(self, registro):
-        linha = {"instante": instante_txt(datetime.fromtimestamp(registro.created, timezone.utc)),
-                 "nivel": registro.levelname, "servico": "pedidos-service",
-                 "correlationId": getattr(registro, "correlationId", None), "mensagem": registro.getMessage()}
+        linha = {"timestamp": instante_txt(datetime.fromtimestamp(registro.created, timezone.utc)),
+                 "level": registro.levelname, "service": NOME_SERVICO,
+                 "correlationId": getattr(registro, "correlationId", None), "message": registro.getMessage()}
         for campo in self.EXTRAS[1:]:
             if getattr(registro, campo, None) is not None:
                 linha[campo] = getattr(registro, campo)
@@ -86,6 +86,7 @@ def criar_app_real() -> FastAPI:
     from app.adaptadores.jwks import ChavesJwks
     from app.adaptadores.kafka import KafkaEventBus
     from app.adaptadores.postgres import PostgresRepositorio
+    from app.adaptadores.telemetria import configurar
 
     configurar_logs()
     repositorio = PostgresRepositorio(os.environ["DATABASE_URL"])
@@ -94,6 +95,8 @@ def criar_app_real() -> FastAPI:
     app = create_app(bus, RelogioSistema(), repositorio, ChavesJwks(os.getenv("JWKS_URL", JWKS_PADRAO)),
                      os.getenv("JWT_ISSUER", "identity-service"), os.getenv("JWT_AUDIENCE", "b2b-platform"))
     bus.metricas = app.state.metricas
+    telemetria = configurar(app)
+    bus.tracer = telemetria.get_tracer(NOME_SERVICO)
 
     @asynccontextmanager
     async def ciclo(_app):
@@ -106,6 +109,7 @@ def criar_app_real() -> FastAPI:
                 tarefa.cancel()
             await asyncio.gather(*tarefas, return_exceptions=True)
             repositorio.fechar()
+            await asyncio.to_thread(telemetria.shutdown)
 
     app.router.lifespan_context = ciclo
     return app

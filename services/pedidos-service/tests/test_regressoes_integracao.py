@@ -1,16 +1,77 @@
 """Falhas de entrada e recuperação identificadas na revisão de integração."""
 import asyncio
 import json
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
+from app import contratos
 from app.adaptadores.kafka import KafkaEventBus
 from app.main import create_app, reconciliar
 from app.servico import original_dlt
 from app.jsonio import dumps
 from tests.dubles import Chaves, Relogio, Repositorio
 from tests.test_aceitacao import Ambiente, PROD
+
+
+@pytest.mark.parametrize("valor", ["1E+1000000", "0.010000000000000000000000000001", "1E-1000100"])
+def test_quantidade_fora_do_contrato_e_rejeitada(valor):
+    with pytest.raises(contratos.Invalido):
+        contratos.numero({"quantidade": Decimal(valor)}, "quantidade", 2, contratos.MAX_QUANTIDADE)
+
+
+def test_cidade_nao_persistivel_retorna_422_sem_alterar_pedido():
+    amb = Ambiente().V()
+    response = amb.cliente.put(f"/api/v1/pedidos/{amb.p[1]}/destino",
+                               content=json.dumps({"cidade": "Anápolis\ud800", "uf": "GO"}),
+                               headers={**amb.token("COMP"), "Content-Type": "application/json"})
+    assert response.status_code == 422
+    assert response.json()["codigo"] == "VALIDACAO_INVALIDA"
+    assert amb.pedido(1)["versao"] == 3
+
+
+def test_coletor_encontra_metricas_http_e_log_tem_correlacao(caplog):
+    amb = Ambiente().T()
+    caminho = f"/api/v1/pedidos/{amb.p[1]}"
+    correlacao = "teste-correlacao-prometheus"
+    with caplog.at_level("INFO", logger="pedidos"):
+        resposta = amb.cliente.get(caminho, headers={**amb.token("F1"), "X-Correlation-Id": correlacao})
+    assert resposta.status_code == 200
+    dados = amb.cliente.get("/metrics").text
+    assert ('http_requests_total{method="GET",path="/api/v1/pedidos/{pedido_id}",'
+            'service="pedidos-service",status_code="200"} 1.0') in dados
+    assert ('http_request_duration_seconds_count{method="GET",path="/api/v1/pedidos/{pedido_id}",'
+            'service="pedidos-service"} 1.0') in dados
+    assert any(getattr(registro, "correlationId", None) == correlacao for registro in caplog.records)
+
+
+@pytest.mark.parametrize("selecao_primeiro", [False, True])
+def test_rodada_adiantada_conclui_entrega_apos_indisponibilidade(selecao_primeiro):
+    amb = Ambiente().A()
+    dados = {"pedidoId": amb.p[1], "solicitacaoFreteId": "sol-segunda"}
+    escolha = {**dados, "entregaId": "ent-go-31", "cotacaoId": "cot-go-18",
+               "transportadoraId": "tra-go-8", "tentativa": 1, "preco": 150,
+               "prazoDias": 2, "status": "FRETE_SELECIONADO"}
+    if selecao_primeiro:
+        selecao = amb.enviar("frete_selecionado", escolha, correlacao="selecao-adiantada")
+    amb.enviar("solicitacao_frete_criada", {**dados, "status": "ABERTA"})
+    if not selecao_primeiro:
+        selecao = amb.enviar("frete_selecionado", escolha, correlacao="selecao-adiantada")
+    amb.entregar()
+    assert amb.pedido(1)["status"] == "AGUARDANDO_FRETE"
+
+    # A mensagem seguinte pode cair numa réplica diferente.
+    amb.app = create_app(amb.bus, amb.relogio, amb.repo, amb.chaves)
+    amb.enviar("frete_indisponivel", {"pedidoId": amb.p[1], "solicitacaoFreteId": "sol-go-21",
+                                     "motivo": "SEM_COTACAO", "ocorridoEm": "2026-11-21T02:00:00Z"})
+    historico = [m for _, m in amb.bus.de("pedido_atualizado") if m["aggregateId"] == amb.p[1]]
+    assert [m["payload"]["status"] for m in historico[-2:]] == ["FRETE_SELECIONADO", "ENTREGUE"]
+    assert historico[-2]["correlationId"] == "selecao-adiantada"
+    assert amb.pedido(1)["status"] == "ENTREGUE"
+    assert amb.pedido(1)["frete"]["solicitacaoFreteId"] == "sol-segunda"
+    amb.bus.handlers["frete_selecionado"](selecao)
+    assert len(amb.atualizados(1)) == len(historico)
 
 
 @pytest.mark.parametrize("campo", ["nome", "extra", "eventId", "aggregateId", "correlationId"])

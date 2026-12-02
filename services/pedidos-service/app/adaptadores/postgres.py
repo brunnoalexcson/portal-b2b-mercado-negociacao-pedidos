@@ -14,7 +14,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 from app.jsonio import dumps, loads
 from app.portas import RepositorioIndisponivel
 
-VERSAO_ESQUEMA = "0002"
+VERSAO_ESQUEMA = "0003"
 INDISPONIVEL = {"57P01", "57P02", "57P03"}
 _conexao = ContextVar("pedidos_conexao", default=None)
 
@@ -376,6 +376,29 @@ class PostgresRepositorio:
               s.get("anteriorId"), jsonb(s["selecoes"])))
 
     @traduzir
+    def salvar_evento_frete_pendente(self, pedido_id, topico, evento):
+        self._executar("""
+            INSERT INTO pedidos.evento_frete_pendente (pedido_id, event_id, topico, correlation_id, timestamp, payload)
+            VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
+        """, (pedido_id, evento["eventId"], topico, evento["correlationId"], evento["timestamp"],
+              jsonb(evento["payload"])))
+
+    @traduzir
+    def listar_eventos_frete_pendentes(self, pedido_id):
+        campos = ("eventId", "topico", "correlationId", "timestamp", "payload")
+        return [_linha(linha, campos) for linha in self._todos("""
+            SELECT event_id, topico, correlation_id, timestamp, payload
+            FROM pedidos.evento_frete_pendente WHERE pedido_id=%s
+        """, (pedido_id,))]
+
+    @traduzir
+    def remover_eventos_frete_pendentes(self, pedido_id, event_ids=None):
+        self._executar("""
+            DELETE FROM pedidos.evento_frete_pendente WHERE pedido_id=%s
+            AND (%s::uuid[] IS NULL OR event_id=ANY(%s::uuid[]))
+        """, (pedido_id, event_ids, event_ids))
+
+    @traduzir
     def salvar_entrega_pendente(self, e):
         self._executar("""
             INSERT INTO pedidos.entrega_pendente (pedido_id, entrega_id, transportadora_id, entregue_em, event_id,
@@ -424,18 +447,18 @@ class PostgresRepositorio:
     # ------------------------------------------------------------ outbox (usada pelo adaptador Kafka)
 
     @traduzir
-    def gravar_outbox(self, topico, chave, envelope):
+    def gravar_outbox(self, topico, chave, envelope, traceparent=None):
         versao = envelope["payload"].get("versao", 1)
         self.conexao_atual().execute("""
-            INSERT INTO pedidos.outbox (event_id, topico, chave, envelope, pedido_id, versao)
-            VALUES (%s,%s,%s,%s,%s,%s)
-        """, (envelope["eventId"], topico, chave, jsonb(envelope), chave, versao))
+            INSERT INTO pedidos.outbox (event_id, topico, chave, envelope, pedido_id, versao, traceparent)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)
+        """, (envelope["eventId"], topico, chave, jsonb(envelope), chave, versao, traceparent))
 
     @traduzir
     def proximo_outbox(self):
         """Registro pendente mais antigo cuja versão anterior do mesmo pedido já foi confirmada."""
         return self._um("""
-            SELECT o.event_id, o.topico, o.chave, o.envelope, o.tentativas FROM pedidos.outbox o
+            SELECT o.event_id, o.topico, o.chave, o.envelope, o.tentativas, o.traceparent FROM pedidos.outbox o
             WHERE o.confirmado_em IS NULL AND o.proximo_envio <= now()
               AND NOT EXISTS (SELECT 1 FROM pedidos.outbox a WHERE a.pedido_id = o.pedido_id
                               AND a.versao < o.versao AND a.confirmado_em IS NULL)
@@ -449,7 +472,8 @@ class PostgresRepositorio:
     @traduzir
     def reagendar_outbox(self, event_id, segundos):
         self._executar("""UPDATE pedidos.outbox SET tentativas=tentativas+1,
-                          proximo_envio=now() + %s * interval '1 second' WHERE event_id=%s""", (segundos, event_id))
+                          proximo_envio=clock_timestamp() + %s * interval '1 second' WHERE event_id=%s""",
+                       (segundos, event_id))
 
     @traduzir
     def estado_outbox(self):

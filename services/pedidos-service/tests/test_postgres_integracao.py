@@ -46,7 +46,7 @@ def migrar(revisao="head"):
 
 def test_migracao_incremental_preserva_produtos_e_exige_revisao_atual(banco_isolado):
     ddl, app = banco_isolado
-    migrar("0001")
+    migrar("0002")
     with psycopg.connect(ddl) as conn:
         conn.execute("INSERT INTO pedidos.produto VALUES ('preservado','Milho','TON','GRANEL',NULL,now())")
     repo = PostgresRepositorio(app)
@@ -57,7 +57,7 @@ def test_migracao_incremental_preserva_produtos_e_exige_revisao_atual(banco_isol
         assert repo.disponivel() is True
         assert repo.obter_produto("preservado")["nome"] == "Milho"
         with psycopg.connect(ddl) as conn:
-            assert conn.execute("SELECT version_num FROM pedidos.alembic_version").fetchone()[0] == "0002"
+            assert conn.execute("SELECT version_num FROM pedidos.alembic_version").fetchone()[0] == "0003"
     finally:
         repo.fechar()
 

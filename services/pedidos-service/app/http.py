@@ -19,7 +19,7 @@ from app import contratos
 from app.contratos import Invalido
 from app.jsonio import dumps, loads
 from app.portas import RepositorioIndisponivel
-from app.servico import ErroHttp
+from app.servico import ErroHttp, NOME_SERVICO
 
 log = logging.getLogger("pedidos")
 
@@ -213,8 +213,15 @@ def configurar_http(app: FastAPI):
         rota = request.scope.get("route")
         nome = getattr(rota, "path", "desconhecida")
         metricas = request.app.state.metricas
-        metricas.http.labels(nome, request.method, str(resposta.status_code)).inc()
-        metricas.latencia.labels(nome, request.method).observe(time.perf_counter() - inicio)
+        status = str(resposta.status_code)
+        duracao = time.perf_counter() - inicio
+        metricas.http.labels(nome, request.method, status).inc()
+        metricas.latencia.labels(nome, request.method).observe(duracao)
+        metricas.http_infra.labels(NOME_SERVICO, request.method, nome, status).inc()
+        metricas.latencia_infra.labels(NOME_SERVICO, request.method, nome).observe(duracao)
+        if nome not in ("/health", "/health/ready", "/metrics"):
+            log.info("HTTP %s %s %s", request.method, nome, status,
+                     extra={"correlationId": request.state.correlacao})
         return resposta
 
     @app.exception_handler(ErroHttp)

@@ -5,11 +5,14 @@ import re
 import time
 from contextvars import ContextVar
 from datetime import datetime, timezone
+from decimal import DecimalException
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from aiokafka.errors import KafkaError
+from opentelemetry import trace
 
+from app.adaptadores.telemetria import cabecalhos_kafka, span_consumo, traceparent_atual
 from app.contratos import CONSUMIDOS, CORRELACAO_RE, PUBLICADOS, envelope
 from app.jsonio import dumps, loads
 from app.portas import RepositorioIndisponivel
@@ -38,6 +41,7 @@ class KafkaEventBus:
         self.grupo = grupo
         self.handlers = {}
         self.metricas = None
+        self.tracer = trace.get_tracer("pedidos-service")
         self._verificado_em = float("-inf")
 
     # ------------------------------------------------------------ porta EventBus
@@ -53,7 +57,7 @@ class KafkaEventBus:
                 return
             pendentes.append(message)
             return
-        self.repo.gravar_outbox(topic, key, message)
+        self.repo.gravar_outbox(topic, key, message, traceparent_atual())
 
     def disponivel(self):
         return time.monotonic() - self._verificado_em < 8
@@ -111,6 +115,10 @@ class KafkaEventBus:
 
     async def _tratar(self, produtor, consumidor, mensagem):
         """Devolve False quando a mensagem deve ser reentregue (banco indisponível)."""
+        with span_consumo(self.tracer, mensagem.topic, getattr(mensagem, "headers", ())):
+            return await self._processar_mensagem(produtor, consumidor, mensagem)
+
+    async def _processar_mensagem(self, produtor, consumidor, mensagem):
         origem = f"{mensagem.topic}:{mensagem.partition}:{mensagem.offset}"
         try:
             chave = mensagem.key.decode("utf-8") if mensagem.key is not None else None
@@ -119,7 +127,7 @@ class KafkaEventBus:
         chave = chave if chave and len(chave) <= 128 else origem
         try:
             dados = loads(mensagem.value.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError, AttributeError, RecursionError) as exc:
+        except (ValueError, DecimalException, AttributeError, RecursionError) as exc:
             falha = envelope("pedidos.dlt", chave, {
                 "originalEvent": original_bruto(mensagem.value), "error": "EVENTO_INVALIDO",
                 "stackTrace": f"{type(exc).__name__}: conteúdo não é JSON UTF-8", "failedAtAttempt": 1},
@@ -144,8 +152,10 @@ class KafkaEventBus:
         falha = {**falha, "eventId": str(uuid5(NAMESPACE_URL, f"pedidos.dlt:{origem}")), "aggregateId": chave}
         if not isinstance(falha.get("correlationId"), str) or not CORRELACAO_RE.fullmatch(falha["correlationId"]):
             falha["correlationId"] = str(uuid4())
+        cabecalhos = cabecalhos_kafka(traceparent_atual())
+        extras = {"headers": cabecalhos} if cabecalhos else {}
         await asyncio.wait_for(produtor.send_and_wait("pedidos.dlt", dumps(falha).encode("utf-8", "backslashreplace"),
-                                                      key=chave.encode("utf-8")), timeout=5)
+                                                      key=chave.encode("utf-8"), **extras), timeout=5)
 
     # ------------------------------------------------------------ publicador da outbox
 
@@ -167,14 +177,16 @@ class KafkaEventBus:
                 return False
             envio = asyncio.run_coroutine_threadsafe(asyncio.wait_for(produtor.send_and_wait(
                 registro["topico"], dumps(registro["envelope"]).encode("utf-8"),
-                key=registro["chave"].encode("utf-8")), timeout=5), laco)
+                key=registro["chave"].encode("utf-8"),
+                headers=cabecalhos_kafka(registro["traceparent"])), timeout=5), laco)
             try:
                 envio.result(timeout=6)
             except (KafkaError, TimeoutError, asyncio.TimeoutError) as exc:
                 espera = ESPERAS[registro["tentativas"]] if registro["tentativas"] < len(ESPERAS) else 30
                 self.repo.reagendar_outbox(registro["event_id"], espera)
                 log.warning("Envio da outbox falhou (%s); nova tentativa em %s s", type(exc).__name__, espera,
-                            extra={"eventId": str(registro["event_id"])})
+                            extra={"eventId": str(registro["event_id"]),
+                                   "correlationId": registro["envelope"].get("correlationId")})
             else:
                 self.repo.confirmar_outbox(registro["event_id"])
             return True

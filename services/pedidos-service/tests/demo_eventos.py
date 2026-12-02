@@ -24,7 +24,8 @@ OFERTAS = [
 FONTES = {"pedido_temporario_solicitado": "negociacao-service", "negociacao_fechada": "negociacao-service",
           "produto_cadastrado": "produtos-service", "fornecimento_criado": "fornecimentos-service",
           "estoque_atualizado": "fornecimentos-service", "solicitacao_frete_criada": "logistica-service",
-          "frete_selecionado": "logistica-service", "entrega_concluida": "logistica-service"}
+          "frete_selecionado": "logistica-service", "entrega_concluida": "logistica-service",
+          "frete_indisponivel": "logistica-service"}
 
 
 def evento(topico, chave, payload, correlacao):
@@ -33,20 +34,25 @@ def evento(topico, chave, payload, correlacao):
             "source": FONTES[topico], "correlationId": correlacao, "aggregateId": chave, "payload": payload}
 
 
-async def publicar(produtor, topico, chave, payload, correlacao="demo-pedidos"):
+async def publicar(produtor, topico, chave, payload, correlacao="demo-pedidos", headers=()):
     mensagem = evento(topico, chave, payload, correlacao)
-    await produtor.send_and_wait(topico, dumps(mensagem).encode(), key=chave.encode())
+    await produtor.send_and_wait(topico, dumps(mensagem).encode(), key=chave.encode(), headers=list(headers))
     return mensagem
 
 
 async def esperar(consumidor, topico, condicao, prazo=30):
+    dados, _ = await esperar_com_headers(consumidor, topico, condicao, prazo)
+    return dados
+
+
+async def esperar_com_headers(consumidor, topico, condicao, prazo=30):
     async with asyncio.timeout(prazo):
         while True:
             mensagem = await consumidor.getone()
             if mensagem.topic == topico:
                 dados = loads(mensagem.value)
                 if condicao(dados["payload"]):
-                    return dados
+                    return dados, dict(mensagem.headers)
 
 
 async def token(cliente, usuario, tenant=None, escopo="BUYER", admin=False):

@@ -53,7 +53,7 @@ def test_primeira_migracao_aceita_todas_as_tabelas_legadas_vazias(banco_isolado)
         criar_legado(conn)
     migrar()
     with psycopg.connect(ddl) as conn:
-        assert conn.execute("SELECT version_num FROM pedidos.alembic_version").fetchone()[0] == "0002"
+        assert conn.execute("SELECT version_num FROM pedidos.alembic_version").fetchone()[0] == "0003"
         assert conn.execute("SELECT count(*) FROM pedidos.pedido").fetchone()[0] == 0
         assert conn.execute("SELECT to_regclass('pedidos.produto_referencia')").fetchone()[0] is None
 

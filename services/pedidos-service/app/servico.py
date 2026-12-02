@@ -11,6 +11,8 @@ from app.jsonio import dumps
 from app.portas import RepositorioIndisponivel
 
 log = logging.getLogger("pedidos")
+NOME_SERVICO = "pedidos-service"
+ORDEM_FRETE = {"solicitacao_frete_criada": 0, "frete_selecionado": 1, "frete_indisponivel": 2}
 LIMITE_DLT = 64 * 1024
 SENSIVEIS = {"token", "authorization", "senha", "password", "accesstoken", "refreshtoken", "secret", "apikey",
              "clientsecret"}
@@ -30,6 +32,10 @@ class Rejeicao(Exception):
         self.erro = erro
 
 
+class AguardarRodada(Exception):
+    """O fato é válido, mas depende de outra mensagem de Logística."""
+
+
 class Metricas:
     def __init__(self):
         self.registry = CollectorRegistry()
@@ -37,6 +43,10 @@ class Metricas:
         self.http = Counter("pedidos_http_requisicoes_total", "Requisições HTTP", ["rota", "metodo", "status"],
                             registry=r)
         self.latencia = Histogram("pedidos_http_latencia_segundos", "Latência HTTP", ["rota", "metodo"], registry=r)
+        self.http_infra = Counter("http_requests_total", "Requisições HTTP por rota",
+                                  ["service", "method", "path", "status_code"], registry=r)
+        self.latencia_infra = Histogram("http_request_duration_seconds", "Latência HTTP por rota",
+                                        ["service", "method", "path"], registry=r)
         self.eventos = Counter("pedidos_eventos_consumidos_total", "Eventos consumidos", ["topico", "resultado"],
                                registry=r)
         self.pendencias = Gauge("pedidos_pendencias", "Solicitações pendentes", registry=r)
@@ -187,6 +197,8 @@ class Servico:
                         return
                     self.clock.sleep(tentativa)
             self.metricas.eventos.labels(topico, resultado).inc()
+            log.info("Evento Kafka %s: %s", topico, resultado,
+                     extra={"eventId": evento["eventId"], "correlationId": evento["correlationId"]})
             if resultado == "aplicado" and topico in ("produto_cadastrado", "produto_atualizado"):
                 self._reavaliar_pendentes(produto_id=evento["payload"]["produtoId"])
             elif resultado == "aplicado" and topico == "fornecimento_criado":
@@ -201,7 +213,15 @@ class Servico:
             ctx = Contexto(self.agora(), topico, evento["eventId"], evento["correlationId"],
                            chave=evento["aggregateId"])
             ctx.timestamp = evento["timestamp"]
-            aplicar(ctx, evento["payload"])
+            payload = evento["payload"]
+            try:
+                aplicar(ctx, payload)
+            except AguardarRodada:
+                self.repo.salvar_evento_frete_pendente(payload["pedidoId"], topico, evento)
+                ctx.resultado = "aplicado"
+            else:
+                if topico in ORDEM_FRETE and ctx.resultado == "aplicado":
+                    self._reavaliar_eventos_frete(ctx, payload["pedidoId"])
             self.repo.registrar_evento_processado(evento["source"], evento["eventId"], topico)
             self._publicar(ctx)
             return ctx.resultado
@@ -387,14 +407,12 @@ class Servico:
         return True
 
     def _tornar_vigente(self, ctx, pedido, solicitacao_id):
-        """RN-19. Devolve (pedido, solicitação) ou None se outra vigente ainda vale."""
+        """RN-19. Adia a nova solicitação enquanto a vigente ainda vale."""
         vigente_id = pedido["solicitacaoFreteVigenteId"]
         if vigente_id:
             vigente = self.repo.obter_solicitacao(vigente_id)
             if not vigente["indisponivel"]:
-                self._auditar(ctx, "EVENTO_CONFLITANTE", pedido["pedidoId"], pedido["negociacaoId"],
-                              solicitacaoFreteId=solicitacao_id)
-                return None
+                raise AguardarRodada
             self.repo.salvar_solicitacao({**vigente, "situacao": "SUBSTITUIDA"})
         # DECISÃO: anteriorId encadeia as solicitações do pedido, para a RN-21 achar seleções antigas.
         nova = {"solicitacaoFreteId": solicitacao_id, "pedidoId": pedido["pedidoId"], "situacao": "VIGENTE",
@@ -443,10 +461,7 @@ class Servico:
         if self._fora_de_estado(ctx, pedido):
             return
         if solicitacao is None:
-            vigente = self._tornar_vigente(ctx, pedido, p["solicitacaoFreteId"])
-            if vigente is None:
-                return
-            pedido, solicitacao = vigente
+            pedido, solicitacao = self._tornar_vigente(ctx, pedido, p["solicitacaoFreteId"])
         elif solicitacao["pedidoId"] != pedido["pedidoId"]:
             self._auditar(ctx, "EVENTO_CONFLITANTE", pedido["pedidoId"], pedido["negociacaoId"])
             return
@@ -477,6 +492,7 @@ class Servico:
                            status="ENTREGUE", entregueEm=entrega["entregueEm"])
         self._auditar(ctx, "ENTREGA_APLICADA", pedido["pedidoId"], pedido["negociacaoId"],
                       entregaId=entrega["entregaId"])
+        self.repo.remover_eventos_frete_pendentes(pedido["pedidoId"])
         return novo
 
     def _aplicar_entrega_concluida(self, ctx, p):
@@ -519,6 +535,8 @@ class Servico:
             return
         if self._fora_de_estado(ctx, pedido):
             return
+        if solicitacao is None:
+            raise AguardarRodada
         if not propria:
             self._auditar(ctx, "EVENTO_NAO_CORRELACIONADO", pedido["pedidoId"], pedido["negociacaoId"],
                           solicitacaoFreteId=p["solicitacaoFreteId"])
@@ -532,6 +550,36 @@ class Servico:
         self._auditar(ctx, "FRETE_INDISPONIVEL", pedido["pedidoId"], pedido["negociacaoId"], motivo=p["motivo"],
                       solicitacaoFreteId=p["solicitacaoFreteId"], detalhe=p["detalhe"])
         ctx.resultado = "aplicado"
+
+    def _reavaliar_eventos_frete(self, ctx, pedido_id):
+        # A linha do pedido já está travada. A reavaliação e a outbox compartilham a transação.
+        pendentes = self.repo.listar_eventos_frete_pendentes(pedido_id)
+        pendentes.sort(key=lambda e: (e["timestamp"], ORDEM_FRETE[e["topico"]],
+                                      e["payload"].get("tentativa", 0), e["eventId"]))
+        while pendentes:
+            adiados = []
+            removidos = []
+            for evento in pendentes:
+                topico, payload = evento["topico"], evento["payload"]
+                if topico == "frete_indisponivel":
+                    # JSONB armazena instantes como texto. O handler recebe o instante normalizado.
+                    payload = {**payload, "ocorridoEm": contratos.ler_instante(payload["ocorridoEm"])}
+                chave = payload[contratos.CONSUMIDOS[topico][1]]
+                anterior = Contexto(ctx.agora, topico, evento["eventId"], evento["correlationId"], chave=chave)
+                anterior.timestamp = evento["timestamp"]
+                try:
+                    getattr(self, "_aplicar_" + topico)(anterior, payload)
+                except AguardarRodada:
+                    adiados.append(evento)
+                    continue
+                ctx.saida.extend(anterior.saida)
+                if anterior.saida and anterior.saida[-1][2]["payload"]["status"] == "ENTREGUE":
+                    return  # A entrega já removeu todas as pendências deste pedido.
+                removidos.append(evento["eventId"])
+            if not removidos:
+                return
+            self.repo.remover_eventos_frete_pendentes(pedido_id, removidos)
+            pendentes = adiados
 
     # ------------------------------------------------------------ reconciliação
 

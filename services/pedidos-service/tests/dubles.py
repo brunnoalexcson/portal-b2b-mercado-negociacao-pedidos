@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from app.portas import RepositorioIndisponivel
+from app.jsonio import dumps, loads
 
 
 class Relogio:
@@ -50,13 +51,14 @@ class Chaves:
 
 class Repositorio:
     TABELAS = ("eventos", "produtos", "ofertas", "encerradas", "pendentes", "pedidos", "historico", "auditoria",
-               "solicitacoes", "entregas", "idempotencia")
+               "solicitacoes", "entregas", "idempotencia", "fretes_pendentes")
 
     def __init__(self):
         self.eventos = set()
         self.produtos, self.ofertas, self.encerradas, self.pendentes, self.pedidos = {}, {}, {}, {}, {}
         self.historico, self.auditoria = [], []
         self.solicitacoes, self.entregas, self.idempotencia = {}, {}, {}
+        self.fretes_pendentes = {}
         self.falhar_transacao = False
         self._em_transacao = False
 
@@ -170,6 +172,19 @@ class Repositorio:
 
     def salvar_solicitacao(self, solicitacao):
         self.solicitacoes[solicitacao["solicitacaoFreteId"]] = copy.deepcopy(solicitacao)
+
+    def salvar_evento_frete_pendente(self, pedido_id, topico, evento):
+        self.fretes_pendentes.setdefault((pedido_id, evento["eventId"]), {
+            **evento, "topico": topico, "payload": loads(dumps(evento["payload"])),
+        })
+
+    def listar_eventos_frete_pendentes(self, pedido_id):
+        return copy.deepcopy([e for (pedido, _), e in self.fretes_pendentes.items() if pedido == pedido_id])
+
+    def remover_eventos_frete_pendentes(self, pedido_id, event_ids=None):
+        for pedido, evento in list(self.fretes_pendentes):
+            if pedido == pedido_id and (event_ids is None or evento in event_ids):
+                del self.fretes_pendentes[pedido, evento]
 
     def salvar_entrega_pendente(self, entrega):
         self.entregas[(entrega["pedidoId"], entrega["entregaId"])] = copy.deepcopy(entrega)

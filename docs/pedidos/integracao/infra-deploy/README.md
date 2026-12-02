@@ -29,9 +29,11 @@ Publicar a alteração no repositório de Infra e distribuir o script corrigido 
 ## Antes de reexecutar o deploy
 
 - Provisionar os cinco tópicos pedidos na issue: `pedido_temporario_solicitado`, `produto_atualizado`, `reserva_estoque_recusada`, `entrega_concluida` e `frete_indisponivel`. Confirmar os 14 tópicos usados por Pedidos, permissões e catálogo de contratos.
-- Aplicar Alembic até a revisão **`0002`**, pelo procedimento de DDL da Infra, ou configurar `MIGRATION_DATABASE_URL` para a inicialização do serviço. A migração pode ser executada com `python -m alembic upgrade head` no diretório da aplicação e ambiente de migração configurado. O `svc_pedidos` mantém as permissões de DML.
+- Para uma imagem que inclui a retenção de eventos de frete e tracing, Banco/Infra devem aplicar Alembic até **`0003`**. Executar `python -m alembic upgrade head` com a conexão do responsável pelo DDL e conferir a revisão com `svc_pedidos` antes da implantação. A revisão `0003` apenas acrescenta a tabela de pendências, suas permissões e a coluna de tracing.
 - Conferir backup e estrutura do schema existente. A revisão `0002` verifica a estrutura esperada e recusa schema legado incompatível, preservando os dados para conversão acordada. Não apagar tabelas para contornar essa recusa.
 - Confirmar acesso ao JWKS do Identity a partir de cada réplica: padrão `http://usuarios-service:8101/.well-known/jwks.json`, `iss=identity-service`, `aud=b2b-platform`. Se o endereço publicado for diferente, configurar `JWKS_URL`.
+
+Combine a aplicação de `0003` e a troca das duas réplicas na mesma janela. A imagem publicada anteriormente exige a revisão exata `0002`, então a prontidão dela ficará indisponível entre a migração e a atualização. Confirme também o endereço do coletor OTLP e o certificado do gateway antes do teste com JWT real.
 
 Depois, reexecutar o workflow **Deploy pedidos-service (AWS Integracao)** no repositório do grupo. Confirmar a mesma imagem nas duas EC2, consultar `/health/ready` do próprio Pedidos em cada réplica e fazer chamada autenticada pela URL pública. A resposta fixa de saúde do gateway não comprova a prontidão do serviço.
 

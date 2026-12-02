@@ -1,7 +1,7 @@
 """Validação das entradas (eventos e corpo HTTP) e montagem das saídas (eventos e respostas)."""
 import re
 from datetime import date, datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, DecimalException, ROUND_HALF_UP
 from uuid import uuid4
 
 from app.jsonio import validar_texto, validar_textos_json
@@ -85,10 +85,17 @@ def numero(dados, campo, casas, maximo, minimo=Decimal(0), exclusivo=True, opcio
     if isinstance(valor, bool) or not isinstance(valor, (int, float, Decimal)):
         raise Invalido(f"{campo}: número esperado")
     decimal = Decimal(str(valor)) if isinstance(valor, float) else Decimal(valor)
-    if not decimal.is_finite() or decimal.normalize().as_tuple().exponent < -casas:
-        raise Invalido(f"{campo}: casas decimais demais")
-    if decimal > maximo or decimal < minimo or (exclusivo and decimal == minimo):
+    if not decimal.is_finite() or decimal > maximo or decimal < minimo or (exclusivo and decimal == minimo):
         raise Invalido(f"{campo}: fora do limite")
+    # Zeros finais não contam. Evita o arredondamento pelo contexto de Decimal.normalize().
+    if decimal.is_zero():
+        return Decimal(0)
+    sinal, digitos, expoente = decimal.as_tuple()
+    extras = -expoente - casas
+    if extras > 0:
+        if any(digitos[-extras:]):
+            raise Invalido(f"{campo}: casas decimais demais")
+        return Decimal((sinal, digitos[:-extras], -casas))
     return decimal
 
 
@@ -136,8 +143,12 @@ def local(dados, campo):
     if not isinstance(valor, dict):
         raise Invalido(f"{campo}: objeto esperado")
     cidade = valor.get("cidade")
-    if not isinstance(cidade, str) or "\x00" in cidade or not 1 <= len(cidade.strip()) <= 255:
+    if not isinstance(cidade, str) or not 1 <= len(cidade.strip()) <= 255:
         raise Invalido(f"{campo}.cidade: texto inválido")
+    try:
+        validar_texto(cidade)
+    except ValueError as exc:
+        raise Invalido(f"{campo}.cidade: texto inválido") from exc
     return {"cidade": cidade.strip(), "uf": enum(valor, "uf", UFS)}
 
 
@@ -290,7 +301,7 @@ def validar_evento(topico, mensagem):
 def validar_destino(corpo: bytes, loads):
     try:
         dados = loads(corpo.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError, RecursionError) as exc:
+    except (ValueError, DecimalException, RecursionError) as exc:
         raise Invalido("corpo: JSON inválido") from exc
     if not isinstance(dados, dict) or set(dados) - {"cidade", "uf", "dataEntregaDesejada"}:
         raise Invalido("corpo: campos fora do contrato")
