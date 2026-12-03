@@ -63,23 +63,25 @@ class LogJson(logging.Formatter):
 
 
 async def agendar(app):
-    ultimo_expurgo = float("-inf")
     while True:
         try:
             await asyncio.to_thread(executar_prazos, app)
         except Exception:
             log.exception("Falha ao processar os prazos")
-        # o expurgo roda a cada 1 h para conter o crescimento das tabelas auxiliares
-        if time.monotonic() - ultimo_expurgo >= 3600:
-            ultimo_expurgo = time.monotonic()
-            try:
-                removidas = await asyncio.to_thread(app.state.repositorio.expurgar, app.state.clock.now())
-            except Exception:
-                log.exception("Falha ao expurgar registros antigos")
-            else:
-                if removidas:
-                    log.info("Expurgo concluído: %d registros removidos", removidas)
         await asyncio.sleep(1)
+
+
+async def expurgar(app):
+    while True:
+        try:
+            removidas = await asyncio.to_thread(app.state.repositorio.expurgar, app.state.clock.now())
+        except Exception:
+            log.exception("Falha ao expurgar registros antigos")
+        else:
+            if removidas:
+                log.info("Expurgo concluído: %d registros removidos", removidas)
+        # o expurgo roda a cada 1 h para conter o crescimento das tabelas auxiliares
+        await asyncio.sleep(3600)
 
 
 def criar_app_real() -> FastAPI:
@@ -111,7 +113,8 @@ def criar_app_real() -> FastAPI:
 
     @asynccontextmanager
     async def ciclo(_app):
-        tarefas = [asyncio.create_task(event_bus.run()), asyncio.create_task(agendar(app))]
+        tarefas = [asyncio.create_task(event_bus.run()), asyncio.create_task(agendar(app)),
+                   asyncio.create_task(expurgar(app))]
         try:
             yield
         finally:

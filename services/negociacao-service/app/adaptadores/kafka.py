@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid5
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
-from aiokafka.errors import KafkaError
 from opentelemetry import trace
 from psycopg.types.json import Jsonb
 
@@ -165,6 +164,7 @@ class Kafka:
         with self.repositorio.transacao():
             conn = self.repositorio.conexao()
             # só o pendente mais antigo de cada chave entra no lote, preservando a ordem por negociação
+            # 100 é o tamanho máximo do lote
             eventos = conn.execute("""
                 SELECT event_id, topico, chave, envelope, tentativas, traceparent FROM negociacao.outbox o
                 WHERE confirmado_em IS NULL AND proximo_envio <= now()
@@ -188,7 +188,8 @@ class Kafka:
             for evento, envio in envios:
                 try:
                     envio.result(timeout=max(0.0, prazo - time.monotonic()))
-                except (KafkaError, TimeoutError):
+                # qualquer falha, esperada ou não, reagenda só este evento e não desfaz o lote
+                except Exception:
                     envio.cancel()
                     conn.execute("""
                         UPDATE negociacao.outbox

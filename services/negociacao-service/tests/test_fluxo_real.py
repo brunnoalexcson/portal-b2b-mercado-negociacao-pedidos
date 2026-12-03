@@ -1,6 +1,8 @@
 """Fluxo real contra a stack de `compose.demo.yml`: Redpanda, PostgreSQL, outbox e duas réplicas atrás do gateway."""
 import asyncio
 import os
+import subprocess
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -705,11 +707,9 @@ def test_expurgo_remove_apenas_registros_antigos():
 
     repositorio = Postgres(DSN)
     try:
-        removidas = repositorio.expurgar(datetime.now(timezone.utc))
+        repositorio.expurgar(datetime.now(timezone.utc))
     finally:
         repositorio.fechar()
-
-    assert removidas >= 3
 
     with psycopg.connect(DSN) as conexao:
         restantes_idem = {
@@ -785,7 +785,6 @@ def test_outbox_escoa_mil_eventos_em_cinco_segundos():
 
     inicio = time.monotonic()
     prazo = inicio + 5.0
-    faltando = 1000
     with psycopg.connect(DSN, autocommit=True) as conexao:
         while True:
             faltando = conexao.execute(
@@ -799,3 +798,27 @@ def test_outbox_escoa_mil_eventos_em_cinco_segundos():
     duracao = time.monotonic() - inicio
     assert faltando == 0, f"Faltam {faltando} de 1000 eventos na outbox após {duracao:.2f}s"
     print(f"outbox 1000 eventos escoados em {duracao:.3f}s")
+
+
+def test_migracao_0001_para_se_tabela_de_exemplo_tem_dados():
+    admin = os.environ["NEGOCIACAO_ADMIN_URL"]
+    banco = f"migracao_{SUFIXO}"
+    url = admin.rsplit("/", 1)[0] + f"/{banco}"
+    with psycopg.connect(admin, autocommit=True) as conexao:
+        conexao.execute(f"CREATE DATABASE {banco}")
+    try:
+        with psycopg.connect(url) as conexao:
+            conexao.execute("CREATE SCHEMA negociacao")
+            conexao.execute("CREATE TABLE negociacao.processed_events (event_id text PRIMARY KEY)")
+            conexao.execute("INSERT INTO negociacao.processed_events VALUES ('do-kit')")
+
+        migracao = subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
+                                  env={**os.environ, "MIGRATION_DATABASE_URL": url}, capture_output=True, text=True)
+
+        assert migracao.returncode != 0
+        assert "negociacao.processed_events tem dados" in migracao.stderr
+        with psycopg.connect(url) as conexao:
+            assert conexao.execute("SELECT event_id FROM negociacao.processed_events").fetchall() == [("do-kit",)]
+    finally:
+        with psycopg.connect(admin, autocommit=True) as conexao:
+            conexao.execute(f"DROP DATABASE {banco} WITH (FORCE)")

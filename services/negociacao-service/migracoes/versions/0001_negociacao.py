@@ -11,13 +11,15 @@ TABELAS = ("processo_negociacao", "oferta_leilao", "lance", "proposta", "idempot
 
 def upgrade():
     # tabelas de exemplo do kit, com nomes iguais aos deste serviço; com linhas, a migração para em vez de apagar
-    op.execute("""
+    exemplos = ("negociacao", "lance", "idempotency_keys", "processed_events")
+    nomes = ", ".join(f"'{t}'" for t in exemplos)
+    op.execute(f"""
         DO $$
         DECLARE
           t text;
           tem_linhas boolean;
         BEGIN
-          FOREACH t IN ARRAY ARRAY['negociacao', 'lance', 'idempotency_keys', 'processed_events'] LOOP
+          FOREACH t IN ARRAY ARRAY[{nomes}] LOOP
             IF to_regclass('negociacao.' || t) IS NOT NULL THEN
               EXECUTE 'SELECT EXISTS (SELECT 1 FROM negociacao.' || quote_ident(t) || ')' INTO tem_linhas;
               IF tem_linhas THEN
@@ -28,10 +30,7 @@ def upgrade():
           END LOOP;
         END $$
     """)
-    op.execute("""
-        DROP TABLE IF EXISTS negociacao.negociacao, negociacao.lance,
-          negociacao.idempotency_keys, negociacao.processed_events
-    """)
+    op.execute("DROP TABLE IF EXISTS " + ", ".join(f"negociacao.{t}" for t in exemplos))
     op.execute("""
         CREATE TABLE negociacao.processo_negociacao (
             id uuid PRIMARY KEY,
