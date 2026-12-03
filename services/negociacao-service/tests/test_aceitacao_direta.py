@@ -635,7 +635,8 @@ def test_ca50_metricas_depois_de_listar_negociacoes():
     metricas = amb.cliente.get("/metrics")
     assert metricas.status_code == 200
     assert metricas.headers["content-type"].startswith("text/plain; version=0.0.4")
-    assert 'http_requests_total{metodo="GET",rota="/api/v1/negociacoes",status="200"} 1.0' in metricas.text
+    assert ('http_requests_total{method="GET",path="/api/v1/negociacoes",'
+            'service="negociacao-service",status_code="200"} 1.0') in metricas.text
 
 
 def test_ca52_formato_de_erro_em_todos_os_codigos_da_parte_2():

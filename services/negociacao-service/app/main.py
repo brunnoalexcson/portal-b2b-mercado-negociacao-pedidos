@@ -71,6 +71,19 @@ async def agendar(app):
         await asyncio.sleep(1)
 
 
+async def expurgar(app):
+    while True:
+        try:
+            removidas = await asyncio.to_thread(app.state.repositorio.expurgar, app.state.clock.now())
+        except Exception:
+            log.exception("Falha ao expurgar registros antigos")
+        else:
+            if removidas:
+                log.info("Expurgo concluído: %d registros removidos", removidas)
+        # o expurgo roda a cada 1 h para conter o crescimento das tabelas auxiliares
+        await asyncio.sleep(3600)
+
+
 def criar_app_real() -> FastAPI:
     # import aqui: create_app e os testes em memória não dependem de psycopg nem de aiokafka
     from app.adaptadores.jwks import ChavesJwks
@@ -95,10 +108,13 @@ def criar_app_real() -> FastAPI:
         ChavesJwks(os.getenv("JWKS_URL", "http://usuarios-service:8101/.well-known/jwks.json")),
         os.getenv("JWT_ISSUER", "identity-service"), os.getenv("JWT_AUDIENCE", "b2b-platform"),
     )
+    from app.adaptadores.telemetria import configurar_rastreamento
+    configurar_rastreamento(app)
 
     @asynccontextmanager
     async def ciclo(_app):
-        tarefas = [asyncio.create_task(event_bus.run()), asyncio.create_task(agendar(app))]
+        tarefas = [asyncio.create_task(event_bus.run()), asyncio.create_task(agendar(app)),
+                   asyncio.create_task(expurgar(app))]
         try:
             yield
         finally:

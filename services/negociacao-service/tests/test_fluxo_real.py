@@ -1,6 +1,8 @@
 """Fluxo real contra a stack de `compose.demo.yml`: Redpanda, PostgreSQL, outbox e duas réplicas atrás do gateway."""
 import asyncio
 import os
+import subprocess
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -10,7 +12,9 @@ import httpx
 import psycopg
 import pytest
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
+from psycopg.types.json import Jsonb
 
+from app.adaptadores.postgres import Postgres
 from app.jsonio import dumps, formato_json, loads
 
 pytestmark = pytest.mark.skipif(os.getenv("NEGOCIACAO_DEMO") != "1", reason="só no compose.demo.yml")
@@ -138,23 +142,25 @@ def leilao_iniciado(negociacao_id: str, duracao: timedelta = timedelta(hours=2))
     })
 
 
-async def _publicar(mensagens):
+async def _publicar(mensagens, cabecalhos=None):
     produtor = AIOKafkaProducer(bootstrap_servers=KAFKA, acks="all")
     await produtor.start()
     try:
         for mensagem in mensagens:
             await produtor.send_and_wait(
                 mensagem["eventType"], dumps(mensagem).encode(), key=mensagem["aggregateId"].encode(),
+                headers=cabecalhos,
             )
     finally:
         await produtor.stop()
 
 
-def publicar(*mensagens):
-    asyncio.run(_publicar(mensagens))
+def publicar(*mensagens, cabecalhos=None):
+    asyncio.run(_publicar(mensagens, cabecalhos))
 
 
-async def _ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float = 0.0, minimo: int = 1):
+async def _ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float = 0.0, minimo: int = 1,
+               cabecalhos: bool = False):
     consumidor = AIOKafkaConsumer(topico, bootstrap_servers=KAFKA, group_id=None, auto_offset_reset="earliest")
     await consumidor.start()
     encontrados = []
@@ -167,7 +173,8 @@ async def _ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float 
                 for mensagem in mensagens:
                     valor = loads(mensagem.value.decode("utf-8"))
                     if filtro(valor):
-                        encontrados.append((mensagem.key.decode("utf-8"), valor))
+                        encontrados.append((mensagem.key.decode("utf-8"), valor)
+                                           + ((dict(mensagem.headers),) if cabecalhos else ()))
             if len(encontrados) >= minimo:
                 if esperar_extras <= 0:
                     return encontrados
@@ -180,8 +187,9 @@ async def _ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float 
         await consumidor.stop()
 
 
-def ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float = 0.0, minimo: int = 1):
-    return asyncio.run(_ler(topico, filtro, limite, esperar_extras, minimo))
+def ler(topico: str, filtro, limite: float = 30.0, esperar_extras: float = 0.0, minimo: int = 1,
+        cabecalhos: bool = False):
+    return asyncio.run(_ler(topico, filtro, limite, esperar_extras, minimo, cabecalhos))
 
 
 def token(empresa: str, escopo: str = "BUYER") -> str:
@@ -248,6 +256,19 @@ def test_abertura_e_confirmacao_de_reserva_na_direta():
         else None,
     )
     assert confirmada["acoesPermitidas"] == ["PROPOR", "ACEITAR", "RECUSAR"]
+
+
+def test_traceparent_vai_do_evento_recebido_ao_publicado():
+    """O pedido temporário continua o rastreamento do evento do Mercado, só no cabeçalho Kafka."""
+    negociacao_id = str(uuid4())
+    pai = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+    publicar(modo_direta(negociacao_id, compra_imediata=False), cabecalhos=[("traceparent", pai.encode())])
+
+    [(_, solicitado, cabecalhos)] = ler(
+        "pedido_temporario_solicitado", lambda v: v.get("aggregateId") == negociacao_id, cabecalhos=True,
+    )
+    assert cabecalhos["traceparent"].decode().split("-")[1] == pai.split("-")[1]
+    assert "traceparent" not in solicitado
 
 
 def test_compra_imediata_com_cinco_entregas_repetidas():
@@ -611,11 +632,13 @@ def test_encerramento_automatico_e_rateio_no_leilao():
     assert loads(get_negociacao(leilao_id, jwt_comprador_a).text)["compradorId"] == "OCULTO"
 
     fechamentos = ler(
-        "negociacao_fechada", lambda v: v.get("aggregateId") == leilao_id, esperar_extras=1.5,
+        "negociacao_fechada", lambda v: v.get("aggregateId") == leilao_id, esperar_extras=1.5, cabecalhos=True,
     )
     assert len(fechamentos) == 1
-    chave, fechada = fechamentos[0]
+    chave, fechada, cabecalhos = fechamentos[0]
     assert chave == leilao_id
+    # encerrado pelo prazo, sem evento de origem: o fechamento abre o próprio rastreamento
+    assert "traceparent" not in fechada and cabecalhos["traceparent"].startswith(b"00-")
     assert fechada["payload"] == {
         "negociacaoId": leilao_id,
         "tipo": "LEILAO",
@@ -644,3 +667,158 @@ def test_encerramento_automatico_e_rateio_no_leilao():
     }
     assert sum(a["valorTotal"] for a in fechada["payload"]["alocacoes"]) == D("2600.00")
 
+
+def test_expurgo_remove_apenas_registros_antigos():
+    agora = datetime.now(timezone.utc)
+    idem_antiga = f"expurgo-antiga-{uuid4().hex}"
+    idem_recente = f"expurgo-recente-{uuid4().hex}"
+    ev_antigo = str(uuid4())
+    ev_recente = str(uuid4())
+    outbox_antiga = str(uuid4())
+    outbox_recente = str(uuid4())
+    outbox_pendente = str(uuid4())
+
+    with psycopg.connect(DSN) as conexao:
+        conexao.execute(
+            "INSERT INTO negociacao.idempotency_keys (escopo, hash_corpo, status, corpo, criado_em) "
+            "VALUES (%s, 'h1', 201, '{}', %s), (%s, 'h2', 201, '{}', %s)",
+            (idem_antiga, agora - timedelta(hours=25), idem_recente, agora),
+        )
+        conexao.execute(
+            "INSERT INTO negociacao.processed_events (source, event_id, topico, processado_em) "
+            "VALUES ('teste-expurgo', %s, 'lance_realizado', %s), "
+            "('teste-expurgo', %s, 'lance_realizado', %s)",
+            (ev_antigo, agora - timedelta(days=9), ev_recente, agora),
+        )
+        conexao.execute(
+            "INSERT INTO negociacao.outbox "
+            "(event_id, topico, chave, envelope, proximo_envio, confirmado_em, criado_em) "
+            "VALUES (%s, 'lance_realizado', 'k1', '{}'::jsonb, %s, %s, %s), "
+            "(%s, 'lance_realizado', 'k2', '{}'::jsonb, %s, %s, %s), "
+            "(%s, 'lance_realizado', 'k3', '{}'::jsonb, %s, NULL, %s)",
+            (
+                outbox_antiga, agora - timedelta(hours=25), agora - timedelta(hours=25),
+                agora - timedelta(hours=25),
+                outbox_recente, agora, agora, agora,
+                # proximo_envio no futuro evita que as réplicas publiquem e confirmem a linha durante o teste
+                outbox_pendente, agora + timedelta(hours=1), agora - timedelta(hours=25),
+            ),
+        )
+
+    repositorio = Postgres(DSN)
+    try:
+        repositorio.expurgar(datetime.now(timezone.utc))
+    finally:
+        repositorio.fechar()
+
+    with psycopg.connect(DSN) as conexao:
+        restantes_idem = {
+            r[0] for r in conexao.execute(
+                "SELECT escopo FROM negociacao.idempotency_keys WHERE escopo = ANY(%s)",
+                ([idem_antiga, idem_recente],),
+            ).fetchall()
+        }
+        restantes_ev = {
+            r[0] for r in conexao.execute(
+                "SELECT event_id FROM negociacao.processed_events WHERE event_id = ANY(%s)",
+                ([ev_antigo, ev_recente],),
+            ).fetchall()
+        }
+        restantes_outbox = {
+            str(r[0]) for r in conexao.execute(
+                "SELECT event_id FROM negociacao.outbox WHERE event_id = ANY(%s::uuid[])",
+                ([outbox_antiga, outbox_recente, outbox_pendente],),
+            ).fetchall()
+        }
+        conexao.execute("DELETE FROM negociacao.outbox WHERE event_id = %s::uuid", (outbox_pendente,))
+
+    assert restantes_idem == {idem_recente}
+    assert restantes_ev == {ev_recente}
+    assert restantes_outbox == {outbox_recente, outbox_pendente}
+
+
+def test_outbox_mantem_a_ordem_da_mesma_chave():
+    chave = f"ordem-{uuid4().hex[:8]}"
+    linhas = []
+    for ordem in range(1, 6):
+        event_id = str(uuid4())
+        envelope = Jsonb({
+            "eventId": event_id,
+            "eventType": "lance_realizado",
+            "aggregateId": chave,
+            "ordem": ordem,
+        }, dumps=dumps)
+        linhas.append((event_id, "lance_realizado", chave, envelope))
+
+    with psycopg.connect(DSN) as conexao:
+        with conexao.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
+                linhas,
+            )
+
+    lidos = ler("lance_realizado", lambda v: v.get("aggregateId") == chave, minimo=5, esperar_extras=1.0)
+    assert len(lidos) == 5
+    assert all(k == chave for k, _ in lidos)
+    assert [ev["ordem"] for _, ev in lidos] == [1, 2, 3, 4, 5]
+
+
+def test_outbox_escoa_mil_eventos_em_cinco_segundos():
+    prefixo = f"lote-{uuid4().hex[:8]}-"
+    linhas = []
+    for i in range(1000):
+        event_id = str(uuid4())
+        chave = f"{prefixo}{i}"
+        envelope = Jsonb({
+            "eventId": event_id,
+            "eventType": "lance_realizado",
+            "aggregateId": chave,
+        }, dumps=dumps)
+        linhas.append((event_id, "lance_realizado", chave, envelope))
+
+    with psycopg.connect(DSN) as conexao:
+        with conexao.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
+                linhas,
+            )
+
+    inicio = time.monotonic()
+    prazo = inicio + 5.0
+    with psycopg.connect(DSN, autocommit=True) as conexao:
+        while True:
+            faltando = conexao.execute(
+                "SELECT count(*) FROM negociacao.outbox WHERE chave LIKE %s AND confirmado_em IS NULL",
+                (f"{prefixo}%",),
+            ).fetchone()[0]
+            if faltando == 0 or time.monotonic() >= prazo:
+                break
+            time.sleep(0.05)
+
+    duracao = time.monotonic() - inicio
+    assert faltando == 0, f"Faltam {faltando} de 1000 eventos na outbox após {duracao:.2f}s"
+    print(f"outbox 1000 eventos escoados em {duracao:.3f}s")
+
+
+def test_migracao_0001_para_se_tabela_de_exemplo_tem_dados():
+    admin = os.environ["NEGOCIACAO_ADMIN_URL"]
+    banco = f"migracao_{SUFIXO}"
+    url = admin.rsplit("/", 1)[0] + f"/{banco}"
+    with psycopg.connect(admin, autocommit=True) as conexao:
+        conexao.execute(f"CREATE DATABASE {banco}")
+    try:
+        with psycopg.connect(url) as conexao:
+            conexao.execute("CREATE SCHEMA negociacao")
+            conexao.execute("CREATE TABLE negociacao.processed_events (event_id text PRIMARY KEY)")
+            conexao.execute("INSERT INTO negociacao.processed_events VALUES ('do-kit')")
+
+        migracao = subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
+                                  env={**os.environ, "MIGRATION_DATABASE_URL": url}, capture_output=True, text=True)
+
+        assert migracao.returncode != 0
+        assert "negociacao.processed_events tem dados" in migracao.stderr
+        with psycopg.connect(url) as conexao:
+            assert conexao.execute("SELECT event_id FROM negociacao.processed_events").fetchall() == [("do-kit",)]
+    finally:
+        with psycopg.connect(admin, autocommit=True) as conexao:
+            conexao.execute(f"DROP DATABASE {banco} WITH (FORCE)")

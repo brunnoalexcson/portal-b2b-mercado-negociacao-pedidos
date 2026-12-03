@@ -117,7 +117,8 @@ ROTAS = {
         "summary": "API-03 — Métricas", "tags": ["Saúde"],
         "description": "Rota pública. Métricas no formato Prometheus.",
         "responses": {"200": {"description": "Métricas.", "content": {"text/plain": {
-            "example": 'http_requests_total{metodo="GET",rota="/api/v1/negociacoes",status="200"} 1.0\n'}}}},
+            "example": 'http_requests_total{method="GET",path="/api/v1/negociacoes",service="negociacao-service",'
+                       'status_code="200"} 1.0\n'}}}},
     },
     ("get", "/api/v1/negociacoes"): {
         "summary": "API-04 — Listar negociações", "tags": ["Negociações"],

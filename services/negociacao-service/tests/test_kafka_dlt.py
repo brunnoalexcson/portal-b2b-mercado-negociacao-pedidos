@@ -10,7 +10,7 @@ class ProdutorFalso:
     def __init__(self):
         self.enviados = []
 
-    async def send_and_wait(self, topico, valor, key):
+    async def send_and_wait(self, topico, valor, key, headers=None):
         self.enviados.append((topico, key, loads(valor.decode("utf-8"))))
 
 

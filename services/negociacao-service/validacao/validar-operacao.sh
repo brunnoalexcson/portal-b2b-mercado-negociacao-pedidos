@@ -50,7 +50,7 @@ esperar_prontidao() {
     local esperado="$1"
     local limite_s="${2:-45}"
     local inicio_ms agora_ms decorrido_ms limite_ms consecutivas status
-    inicio_ms=$(date +%s%3N)
+    inicio_ms=$(python3 -c 'import time; print(int(time.time()*1000))')
     limite_ms=$((limite_s * 1000))
     consecutivas=0
 
@@ -59,7 +59,7 @@ esperar_prontidao() {
         if [ "$status" = "$esperado" ]; then
             consecutivas=$((consecutivas + 1))
             if [ "$consecutivas" -ge 2 ]; then
-                agora_ms=$(date +%s%3N)
+                agora_ms=$(python3 -c 'import time; print(int(time.time()*1000))')
                 decorrido_ms=$((agora_ms - inicio_ms))
                 formatar_ms "$decorrido_ms"
                 return 0
@@ -67,7 +67,7 @@ esperar_prontidao() {
         else
             consecutivas=0
         fi
-        agora_ms=$(date +%s%3N)
+        agora_ms=$(python3 -c 'import time; print(int(time.time()*1000))')
         decorrido_ms=$((agora_ms - inicio_ms))
         if [ "$decorrido_ms" -ge "$limite_ms" ]; then
             return 1

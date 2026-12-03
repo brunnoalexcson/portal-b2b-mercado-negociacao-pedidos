@@ -90,7 +90,8 @@ def test_falha_inesperada_vira_500_e_entra_nas_metricas():
     assert resposta.status_code == 500
     assert resposta.headers["content-type"] == "application/problem+json"
     assert resposta.json()["codigo"] == "ERRO_INTERNO"
-    assert 'http_requests_total{metodo="GET",rota="/health/ready",status="500"} 1.0' in http.get("/metrics").text
+    assert ('http_requests_total{method="GET",path="/health/ready",'
+            'service="negociacao-service",status_code="500"} 1.0') in http.get("/metrics").text
 
 
 @pytest.mark.parametrize("recebido", [None, "", "com espaco", "x" * 129])
@@ -111,9 +112,12 @@ def test_metricas_usam_o_modelo_da_rota():
 
     assert resposta.status_code == 200
     assert resposta.headers["content-type"].startswith("text/plain; version=0.0.4")
-    assert 'http_requests_total{metodo="GET",rota="/health",status="200"} 1.0' in resposta.text
-    assert 'http_requests_total{metodo="GET",rota="(sem rota)",status="404"} 1.0' in resposta.text
-    assert 'http_request_duration_seconds_count{metodo="GET",rota="/health"} 1.0' in resposta.text
+    assert ('http_requests_total{method="GET",path="/health",'
+            'service="negociacao-service",status_code="200"} 1.0') in resposta.text
+    assert ('http_requests_total{method="GET",path="(sem rota)",'
+            'service="negociacao-service",status_code="404"} 1.0') in resposta.text
+    assert ('http_request_duration_seconds_count{method="GET",path="/health",'
+            'service="negociacao-service"} 1.0') in resposta.text
     assert "31000000" not in resposta.text
 
 
