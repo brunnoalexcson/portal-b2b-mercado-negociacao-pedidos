@@ -10,6 +10,7 @@ import httpx
 import psycopg
 import pytest
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
+from psycopg.types.json import Jsonb
 
 from app.adaptadores.postgres import Postgres
 from app.jsonio import dumps, formato_json, loads
@@ -735,3 +736,66 @@ def test_expurgo_remove_apenas_registros_antigos():
     assert restantes_ev == {ev_recente}
     assert restantes_outbox == {outbox_recente, outbox_pendente}
 
+
+def test_outbox_mantem_a_ordem_da_mesma_chave():
+    chave = f"ordem-{uuid4().hex[:8]}"
+    linhas = []
+    for ordem in range(1, 6):
+        event_id = str(uuid4())
+        envelope = Jsonb({
+            "eventId": event_id,
+            "eventType": "lance_realizado",
+            "aggregateId": chave,
+            "ordem": ordem,
+        }, dumps=dumps)
+        linhas.append((event_id, "lance_realizado", chave, envelope))
+
+    with psycopg.connect(DSN) as conexao:
+        with conexao.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
+                linhas,
+            )
+
+    lidos = ler("lance_realizado", lambda v: v.get("aggregateId") == chave, minimo=5, esperar_extras=1.0)
+    assert len(lidos) == 5
+    assert all(k == chave for k, _ in lidos)
+    assert [ev["ordem"] for _, ev in lidos] == [1, 2, 3, 4, 5]
+
+
+def test_outbox_escoa_mil_eventos_em_cinco_segundos():
+    prefixo = f"lote-{uuid4().hex[:8]}-"
+    linhas = []
+    for i in range(1000):
+        event_id = str(uuid4())
+        chave = f"{prefixo}{i}"
+        envelope = Jsonb({
+            "eventId": event_id,
+            "eventType": "lance_realizado",
+            "aggregateId": chave,
+        }, dumps=dumps)
+        linhas.append((event_id, "lance_realizado", chave, envelope))
+
+    with psycopg.connect(DSN) as conexao:
+        with conexao.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
+                linhas,
+            )
+
+    inicio = time.monotonic()
+    prazo = inicio + 5.0
+    faltando = 1000
+    with psycopg.connect(DSN, autocommit=True) as conexao:
+        while True:
+            faltando = conexao.execute(
+                "SELECT count(*) FROM negociacao.outbox WHERE chave LIKE %s AND confirmado_em IS NULL",
+                (f"{prefixo}%",),
+            ).fetchone()[0]
+            if faltando == 0 or time.monotonic() >= prazo:
+                break
+            time.sleep(0.05)
+
+    duracao = time.monotonic() - inicio
+    assert faltando == 0, f"Faltam {faltando} de 1000 eventos na outbox após {duracao:.2f}s"
+    print(f"outbox 1000 eventos escoados em {duracao:.3f}s")
