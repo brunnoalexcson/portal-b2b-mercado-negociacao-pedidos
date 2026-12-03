@@ -31,7 +31,6 @@ Os três serviços foram validados individualmente (com FastAPI, PostgreSQL 16, 
 │   │   ├── README.md
 │   │   ├── requisitos.md
 │   │   ├── contratos/
-│   │   ├── adr/
 │   │   └── telas/
 │   └── pedidos/
 │       ├── README.md
@@ -92,5 +91,5 @@ Cada serviço possui sua própria stack Docker de demonstração com PostgreSQL 
 ## Documentação
 
 - [Mercado: visão geral, fronteiras e pendências](docs/mercado/README.md) — [ESP-MRC-001 v0.16](docs/mercado/requisitos.md), [contratos de eventos](docs/mercado/contratos/) e [guia de execução](services/mercado-service/README.md)
-- [Negociação e Leilão: visão geral, fronteiras e pendências](docs/negociacao/README.md) — [ESP-NEG-001 v1.7](docs/negociacao/requisitos.md), [contratos de eventos](docs/negociacao/contratos/), [ADRs](docs/negociacao/adr/), [guia de execução](services/negociacao-service/README.md), [validação operacional](services/negociacao-service/validacao/relatorio-operacional.md) e [teste integrado no kit](services/negociacao-service/validacao/relatorio-integrado.md)
+- [Negociação e Leilão: visão geral, fronteiras e pendências](docs/negociacao/README.md) — [ESP-NEG-001 v1.7](docs/negociacao/requisitos.md), [contratos de eventos](docs/negociacao/contratos/), [guia de execução](services/negociacao-service/README.md), [validação operacional](services/negociacao-service/validacao/relatorio-operacional.md) e [teste integrado no kit](services/negociacao-service/validacao/relatorio-integrado.md)
 - [Pedidos: visão geral, fronteiras e pendências](docs/pedidos/README.md) — [ESP-PED-001 v2.3](docs/pedidos/requisitos.md), [contratos de eventos](docs/pedidos/contratos/) e [guia de execução](services/pedidos-service/README.md)
