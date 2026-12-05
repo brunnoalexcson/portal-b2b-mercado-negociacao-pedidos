@@ -425,7 +425,7 @@ Resposta 200: o detalhe (API-05) com `status` `"AGUARDANDO_FRETE"`, `destino` e 
 
 Envelope (kit, `CONTRACTS.md`): `eventId` (UUID), `eventType` (igual ao tópico), `eventVersion` (`"1.0"`), `timestamp` (instante), `source`, `correlationId`, `aggregateId` e `payload` (objeto). Campos adicionais no `payload` são aceitos e ignorados.
 
-A tabela abaixo descreve o subconjunto de campos que Pedidos usa e valida, não a mensagem completa publicada por cada produtor. Em `produto_cadastrado`, `produto_atualizado` e `fornecimento_criado`, o produtor também envia categoria, campos de auditoria e instantes, ou preço e quantidade da oferta; Pedidos aceita esses campos adicionais e não passa a exigi-los. Os exemplos completos desses três tópicos em `docs/pedidos/contratos/` e no Anexo A seguem o contrato de Produtos e Fornecimentos na revisão `96a7a8cfe93696dddfb69f938a203503e101b0f2` e validam também nos schemas do Mercado. Os snapshots dos schemas do produtor, com URLs e SHA-256, estão em `services/pedidos-service/tests/fixtures/produtores/proveniencia.json`; a regressão `tests/test_contratos_produtores.py` usa esses snapshots sem acesso à rede. O envelope permanece na versão `"1.0"`.
+A tabela abaixo descreve o subconjunto de campos que Pedidos usa e valida, não a mensagem completa publicada por cada produtor. Em `produto_cadastrado`, `produto_atualizado` e `fornecimento_criado`, o produtor também envia categoria, campos de auditoria e instantes, ou preço e quantidade da oferta; Pedidos aceita esses campos adicionais e não passa a exigi-los. Os exemplos completos desses três tópicos em `docs/pedidos/contratos/` e no Anexo A seguem o contrato de Produtos e Fornecimentos na revisão `96a7a8cfe93696dddfb69f938a203503e101b0f2` e validam também nos schemas do Mercado. Os exemplos usam UUIDs para produtos e fornecimentos e quantidade disponível inteira na oferta, como no contrato v2.8 de Fornecimento. Os snapshots dos schemas do produtor, com URLs e SHA-256, estão em `services/pedidos-service/tests/fixtures/produtores/proveniencia.json`; a regressão `tests/test_contratos_produtores.py` usa esses snapshots sem acesso à rede. O envelope permanece na versão `"1.0"`.
 
 Os payloads de exemplo de todos os tópicos estão no Anexo A. Os schemas JSON em `docs/pedidos/contratos/` são material de verificação do QA e dos parceiros; em caso de divergência, vale este documento.
 
@@ -1189,7 +1189,7 @@ Gerados de `docs/pedidos/contratos/*.exemplo.json` e válidos contra os schemas 
 `fornecimento_criado` (chave: `34000000-0000-4000-8000-000000000001`)
 
 ```json
-{"fornecimentoId":"34000000-0000-4000-8000-000000000001","fornecedorId":"a1000000-0000-4000-8000-000000000001","produtoId":"35000000-0000-4000-8000-000000000001","unidade":"TON","preco":120.0,"quantidadeDisponivel":100.0,"origem":{"cidade":"Rio Verde","uf":"GO"},"criadoPor":{"empresaId":"a1000000-0000-4000-8000-000000000001","usuarioId":"usr-f1"},"criadoEm":"2026-11-20T12:00:00.000Z","grupoId":null}
+{"fornecimentoId":"34000000-0000-4000-8000-000000000001","fornecedorId":"a1000000-0000-4000-8000-000000000001","produtoId":"35000000-0000-4000-8000-000000000001","unidade":"TON","preco":120.0,"quantidadeDisponivel":100,"origem":{"cidade":"Rio Verde","uf":"GO"},"criadoPor":{"empresaId":"a1000000-0000-4000-8000-000000000001","usuarioId":"usr-f1"},"criadoEm":"2026-11-20T12:00:00.000Z","grupoId":null}
 ```
 
 `frete_indisponivel` (chave: `32000000-0000-4000-8000-000000000001`)

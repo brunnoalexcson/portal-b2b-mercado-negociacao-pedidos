@@ -17,9 +17,9 @@ from app.jsonio import dumps, loads
 PROD = "35000000-0000-4000-8000-000000000001"
 COMP = "b2000000-0000-4000-8000-000000000002"
 OFERTAS = [
-    ("34000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000001", "Rio Verde", 5.00, 120.00),
-    ("34000000-0000-4000-8000-000000000002", "a1000000-0000-4000-8000-000000000002", "Jataí", 15.00, 125.00),
-    ("34000000-0000-4000-8000-000000000003", "a1000000-0000-4000-8000-000000000003", "Mineiros", 10.00, 118.00),
+    ("34000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000001", "Rio Verde", 5, 120.00),
+    ("34000000-0000-4000-8000-000000000002", "a1000000-0000-4000-8000-000000000002", "Jataí", 15, 125.00),
+    ("34000000-0000-4000-8000-000000000003", "a1000000-0000-4000-8000-000000000003", "Mineiros", 10, 118.00),
 ]
 FONTES = {"pedido_temporario_solicitado": "negociacao-service", "negociacao_fechada": "negociacao-service",
           "produto_cadastrado": "produtos-service", "fornecimento_criado": "fornecimentos-service",
@@ -90,7 +90,7 @@ async def semear(produtor, observador, negociacao=None):
     for i, (forn, emp, _, qtd, _) in enumerate(OFERTAS, 1):
         await publicar(produtor, "estoque_atualizado", forn, {
             "fornecimentoId": forn, "produtoId": PROD, "fornecedorId": emp, "operacao": "RESERVA",
-            "quantidadeMovimentada": qtd, "quantidadeDisponivel": 100.0, "quantidadeReservada": qtd,
+            "quantidadeMovimentada": qtd, "quantidadeDisponivel": 100, "quantidadeReservada": 0,
             "pedidoId": pedidos[i], "atualizadoEm": datetime.now(timezone.utc).isoformat()})
         await esperar(observador, "pedido_atualizado",
                       lambda p, pid=pedidos[i]: p["pedidoId"] == pid and p["reservaSituacao"] == "CONFIRMADA")

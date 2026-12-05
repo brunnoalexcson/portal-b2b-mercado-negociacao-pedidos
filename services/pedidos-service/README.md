@@ -148,6 +148,10 @@ O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DAT
 | `JWKS_URL` | Usa `http://usuarios-service:8101/.well-known/jwks.json` (rede interna da AWS) |
 | `MIGRATION_DATABASE_URL` (role `portal_ddl`) | A Infra precisa executar `alembic upgrade head` até a revisão `0002` |
 | `KAFKA_GROUP_ID` | `pedidos-service-v1` |
+| `KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` no demo e no CI. Use `SASL_SSL` no Redpanda seguro da Infra. |
+| `KAFKA_SASL_MECHANISM` | `SCRAM-SHA-256` quando SASL estiver habilitado. |
+| `KAFKA_SASL_USERNAME` e `KAFKA_SASL_PASSWORD` | Credenciais fornecidas pela Infra, obrigatórias com SASL. |
+| `KAFKA_SSL_CAFILE` | CA do broker. Na AWS, o kit monta `/etc/portal-certs/ca.crt`. |
 
 Quando `MIGRATION_DATABASE_URL` existe, o container roda `alembic upgrade head` antes de subir. Uma trava no banco serializa as duas réplicas.
 

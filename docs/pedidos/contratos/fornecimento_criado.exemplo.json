@@ -12,7 +12,7 @@
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
     "preco": 120.0,
-    "quantidadeDisponivel": 100.0,
+    "quantidadeDisponivel": 100,
     "origem": {
       "cidade": "Rio Verde",
       "uf": "GO"

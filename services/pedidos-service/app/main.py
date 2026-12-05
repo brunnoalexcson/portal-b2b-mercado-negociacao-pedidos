@@ -92,15 +92,16 @@ def criar_app_real() -> FastAPI:
     """Ponto de entrada do Uvicorn (--factory): adaptadores reais a partir do ambiente."""
     from app.adaptadores.bdsd import PostgresRepositorioBdsd
     from app.adaptadores.jwks import ChavesJwks
-    from app.adaptadores.kafka import KafkaEventBus
+    from app.adaptadores.kafka import KafkaEventBus, opcoes_seguranca
     from app.adaptadores.postgres import PostgresRepositorio
 
     configurar_logs()
+    seguranca_kafka = opcoes_seguranca(os.environ)
     usar_bdsd = os.getenv("PEDIDOS_BDSD_HIBRIDO") == "1"
     tipo_repositorio = PostgresRepositorioBdsd if usar_bdsd else PostgresRepositorio
     repositorio = tipo_repositorio(os.environ["DATABASE_URL"])
     bus = KafkaEventBus(repositorio, os.environ["KAFKA_BOOTSTRAP_SERVERS"],
-                        os.getenv("KAFKA_GROUP_ID", "pedidos-service-v1"))
+                        os.getenv("KAFKA_GROUP_ID", "pedidos-service-v1"), seguranca=seguranca_kafka)
     app = create_app(bus, RelogioSistema(), repositorio, ChavesJwks(os.getenv("JWKS_URL", JWKS_PADRAO)),
                      os.getenv("JWT_ISSUER", "identity-service"), os.getenv("JWT_AUDIENCE", "b2b-platform"))
     bus.metricas = app.state.metricas

@@ -170,7 +170,7 @@ EXEMPLOS = {
                                        "atualizadoPor": {"empresaId": A1, "usuarioId": "usr-f1"},
                                        "atualizadoEm": "2026-11-20T12:00:00.000Z"})],
     "fornecimento_criado": [("", F1, {"fornecimentoId": F1, "fornecedorId": A1, "produtoId": PROD, "unidade": "TON",
-                                      "preco": 120.00, "quantidadeDisponivel": 100.00, "origem": GO("Rio Verde"),
+                                      "preco": 120.00, "quantidadeDisponivel": 100, "origem": GO("Rio Verde"),
                                       "criadoPor": {"empresaId": A1, "usuarioId": "usr-f1"},
                                       "criadoEm": "2026-11-20T12:00:00.000Z", "grupoId": None})],
     "estoque_atualizado": [

@@ -2,7 +2,9 @@
 import asyncio
 import logging
 import re
+import ssl
 import time
+from collections.abc import Mapping
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -20,7 +22,33 @@ LIMITE_DLT = 64 * 1024
 SENSIVEL_TEXTO = re.compile(r"authorization|bearer|token|senha|password|secret|api_key|api-key|apikey|\\u",
                             re.IGNORECASE)
 ESPERAS = (1, 2, 4, 8, 16)
+PROTOCOLOS = ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL")
+MECANISMOS_SASL = ("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512")
 _dlt_pendente = ContextVar("pedidos_dlt_pendente", default=None)
+
+
+def opcoes_seguranca(ambiente: Mapping[str, str]) -> dict:
+    """Lê a configuração Kafka do kit de Infra antes de iniciar os clientes."""
+    protocolo = (ambiente.get("KAFKA_SECURITY_PROTOCOL") or "PLAINTEXT").strip().upper()
+    if protocolo not in PROTOCOLOS:
+        raise ValueError(f"KAFKA_SECURITY_PROTOCOL deve ser um de: {', '.join(PROTOCOLOS)}")
+    opcoes = {"security_protocol": protocolo}
+    if protocolo.startswith("SASL_"):
+        mecanismo = (ambiente.get("KAFKA_SASL_MECHANISM") or "SCRAM-SHA-256").strip().upper()
+        if mecanismo not in MECANISMOS_SASL:
+            raise ValueError(f"KAFKA_SASL_MECHANISM deve ser um de: {', '.join(MECANISMOS_SASL)}")
+        usuario = ambiente.get("KAFKA_SASL_USERNAME", "").strip()
+        senha = ambiente.get("KAFKA_SASL_PASSWORD", "")
+        if not usuario or not senha:
+            raise ValueError(f"KAFKA_SASL_USERNAME e KAFKA_SASL_PASSWORD são obrigatórias com {protocolo}")
+        opcoes.update(sasl_mechanism=mecanismo, sasl_plain_username=usuario, sasl_plain_password=senha)
+    if protocolo in ("SSL", "SASL_SSL"):
+        cafile = ambiente.get("KAFKA_SSL_CAFILE", "").strip() or None
+        try:
+            opcoes["ssl_context"] = ssl.create_default_context(cafile=cafile)
+        except OSError as exc:
+            raise ValueError("KAFKA_SSL_CAFILE ilegível ou inválido") from exc
+    return opcoes
 
 
 def original_bruto(valor):
@@ -32,10 +60,11 @@ def original_bruto(valor):
 
 
 class KafkaEventBus:
-    def __init__(self, repositorio, servidores, grupo):
+    def __init__(self, repositorio, servidores, grupo, seguranca=None):
         self.repo = repositorio
         self.servidores = servidores
         self.grupo = grupo
+        self.seguranca = dict(seguranca or {})
         self.handlers = {}
         self.metricas = None
         self._verificado_em = float("-inf")
@@ -63,7 +92,7 @@ class KafkaEventBus:
     async def executar(self):
         while True:
             produtor = AIOKafkaProducer(bootstrap_servers=self.servidores, acks="all", enable_idempotence=True,
-                                        request_timeout_ms=5000)
+                                        request_timeout_ms=5000, **self.seguranca)
             try:
                 await produtor.start()
                 async with asyncio.TaskGroup() as grupo:
@@ -89,9 +118,9 @@ class KafkaEventBus:
     async def _consumir(self, produtor):
         consumidor = AIOKafkaConsumer(*self.handlers, bootstrap_servers=self.servidores, group_id=self.grupo,
                                       enable_auto_commit=False, auto_offset_reset="earliest",
-                                      request_timeout_ms=5000)
-        await consumidor.start()
+                                      request_timeout_ms=5000, **self.seguranca)
         try:
+            await consumidor.start()
             while True:
                 if time.monotonic() - self._verificado_em >= 3:
                     topicos = await asyncio.wait_for(consumidor.topics(), timeout=2)
