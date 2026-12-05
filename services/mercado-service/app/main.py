@@ -101,16 +101,18 @@ def ler_config(ambiente) -> ConfigMercado:
 def criar_app_real() -> fastapi.FastAPI:
     """`uvicorn app.main:criar_app_real --factory --host 0.0.0.0 --port ${PORT:-8105}`."""
     from app.adaptadores.jwks import ChavesJwks
-    from app.adaptadores.kafka import EventBusKafka
+    from app.adaptadores.kafka import EventBusKafka, opcoes_seguranca
     from app.adaptadores.postgres import RepositorioPostgres
     from app.adaptadores.telemetria import configurar_rastreamento
 
     configurar_logs(os.getenv("LOG_LEVEL", "INFO"))
     config = ler_config(os.environ)
+    seguranca_kafka = opcoes_seguranca(os.environ)  # RNF-20: configuração incompleta impede a subida
     clock = RelogioSistema()
     repositorio = RepositorioPostgres(os.environ["DATABASE_URL"])
     bus = EventBusKafka(repositorio, os.environ["KAFKA_BOOTSTRAP_SERVERS"],
-                        os.getenv("KAFKA_GROUP_ID", "mercado-service-v1"), clock)
+                        os.getenv("KAFKA_GROUP_ID", "mercado-service-v1"), clock,
+                        seguranca=seguranca_kafka)
     app = create_app(bus, clock, repositorio, ChavesJwks(os.getenv("JWKS_URL", JWKS_PADRAO)), config,
                      os.getenv("JWT_ISSUER", "identity-service"), os.getenv("JWT_AUDIENCE", "b2b-platform"))
     configurar_rastreamento(app)

@@ -1,8 +1,9 @@
 """`EventBus` real: outbox transacional, publicador por polling, consumidor `aiokafka` e DLT direta (§5.1)."""
 import asyncio
 import logging
+import ssl
 import threading
-from typing import Callable
+from typing import Callable, Mapping
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from aiokafka.errors import KafkaError
@@ -18,6 +19,8 @@ log = logging.getLogger("app.adaptadores.kafka")
 TOPICOS_PUBLICADOS = ("modo_negociacao_definido", "leilao_iniciado", contratos.TOPICO_DLT)
 ESPERA_REENTREGA = 5
 TIMEOUT_ENVIO = 5
+PROTOCOLOS = ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL")
+MECANISMOS_SASL = ("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512")
 
 SQL_PROXIMO = """
     SELECT o.id, o.event_id, o.topico, o.chave, o.envelope, o.tentativas, o.traceparent
@@ -35,12 +38,42 @@ class FalhaDlt(Exception):
     """O envio direto para a `mercado.dlt` não foi confirmado pelo broker."""
 
 
+def opcoes_seguranca(ambiente: Mapping[str, str]) -> dict:
+    """RNF-20 do kit: argumentos de segurança do `aiokafka`, lidos das variáveis que o `docker-compose.aws.yml`
+    injeta em todos os serviços. Sem `KAFKA_SECURITY_PROTOCOL`, a conexão é PLAINTEXT, como no ambiente local,
+    no CI e na AWS antes do cluster seguro. Configuração incompleta impede a subida, em vez de deixar o
+    serviço tentando conectar sem parar. Nenhuma mensagem de erro leva a senha (§5)."""
+    protocolo = (ambiente.get("KAFKA_SECURITY_PROTOCOL") or "PLAINTEXT").strip().upper()
+    if protocolo not in PROTOCOLOS:
+        raise ValueError(f"KAFKA_SECURITY_PROTOCOL inválido: {protocolo}. Use um de {', '.join(PROTOCOLOS)}")
+    opcoes: dict = {"security_protocol": protocolo}
+    if protocolo.startswith("SASL_"):
+        mecanismo = (ambiente.get("KAFKA_SASL_MECHANISM") or "SCRAM-SHA-256").strip().upper()
+        if mecanismo not in MECANISMOS_SASL:
+            raise ValueError(f"KAFKA_SASL_MECHANISM inválido: {mecanismo}. Use um de {', '.join(MECANISMOS_SASL)}")
+        usuario = ambiente.get("KAFKA_SASL_USERNAME") or ""
+        senha = ambiente.get("KAFKA_SASL_PASSWORD") or ""
+        if not usuario.strip() or not senha:
+            raise ValueError(f"KAFKA_SASL_USERNAME e KAFKA_SASL_PASSWORD são obrigatórias com {protocolo}")
+        opcoes.update(sasl_mechanism=mecanismo, sasl_plain_username=usuario.strip(), sasl_plain_password=senha)
+    if protocolo in ("SSL", "SASL_SSL"):
+        # Valida o certificado do broker e o nome (os certificados do kit trazem os IPs dos nós).
+        cafile = (ambiente.get("KAFKA_SSL_CAFILE") or "").strip() or None
+        try:
+            opcoes["ssl_context"] = ssl.create_default_context(cafile=cafile)
+        except (OSError, ssl.SSLError) as exc:
+            raise ValueError(f"KAFKA_SSL_CAFILE ilegível ou inválido: {cafile}") from exc
+    return opcoes
+
+
 class EventBusKafka:
     def __init__(self, repositorio: RepositorioPostgres, servidores: str, grupo: str, clock: Clock,
-                 ao_dlt: Callable[[str], None] | None = None):
+                 ao_dlt: Callable[[str], None] | None = None, seguranca: Mapping | None = None):
         self.repositorio = repositorio
         self.servidores = servidores
         self.grupo = grupo
+        # Mesmas opções no produtor e no consumidor (`opcoes_seguranca`); vazio = PLAINTEXT.
+        self.seguranca = dict(seguranca or {})
         self.clock = clock
         self.ao_dlt = ao_dlt
         self.handlers: dict[str, Callable[[dict], None]] = {}
@@ -84,7 +117,7 @@ class EventBusKafka:
         self.loop = asyncio.get_running_loop()
         while True:
             produtor = AIOKafkaProducer(bootstrap_servers=self.servidores, acks="all", enable_idempotence=True,
-                                        request_timeout_ms=TIMEOUT_ENVIO * 1000)
+                                        request_timeout_ms=TIMEOUT_ENVIO * 1000, **self.seguranca)
             try:
                 await produtor.start()
                 self.produtor = produtor
@@ -114,7 +147,7 @@ class EventBusKafka:
         topicos = tuple(self.handlers)
         consumidor = AIOKafkaConsumer(*topicos, bootstrap_servers=self.servidores, group_id=self.grupo,
                                       enable_auto_commit=False, auto_offset_reset="earliest",
-                                      request_timeout_ms=TIMEOUT_ENVIO * 1000)
+                                      request_timeout_ms=TIMEOUT_ENVIO * 1000, **self.seguranca)
         await consumidor.start()
         try:
             while True:

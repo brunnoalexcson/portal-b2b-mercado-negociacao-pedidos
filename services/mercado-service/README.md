@@ -1,14 +1,14 @@
 # Mercado (Matching Engine) do Portal B2B
 
-Implementação da [ESP-MRC-001 v0.16](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas, calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
+Implementação da [ESP-MRC-001 v0.17](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas, calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
 
 ## Estrutura
 
 - `app/dominio.py`: regras puras (aptidão, balanço, sugestão, lote, participação) e o serviço `Mercado`, que as aplica sobre as portas de `app/portas.py`.
 - `app/contratos.py`: validação dos eventos consumidos e montagem dos publicados. `app/http.py`: rotas, JWT, RFC 7807, idempotência e métricas.
 - `app/main.py`: `create_app`, `executar_prazos` e `criar_app_real`.
-- `app/adaptadores/`: PostgreSQL (psycopg 3, pool ≤ 5), Kafka (outbox, publicador, consumidor, DLT) e JWKS.
-- `migracoes/versions/0001_mercado.py`: schema `mercado`, executado com a role `portal_ddl`.
+- `app/adaptadores/`: PostgreSQL (psycopg 3, pool ≤ 5), Kafka (outbox, publicador, consumidor, DLT e SASL_SSL opcional), JWKS e telemetria (OpenTelemetry).
+- `migracoes/versions/`: `0001_mercado.py` (schema `mercado`), `0002_duracao_leilao.py` e `0003_outbox_traceparent.py`, executadas com a role `portal_ddl`.
 
 ## Docker no WSL 2 sem Docker Desktop
 
@@ -25,7 +25,7 @@ A suíte de aceitação usa dublês das portas e roda sem infraestrutura. Os tes
 wsl sh -c 'docker build --target test --build-context contratos=docs/mercado/contratos -t mercado-service:test services/mercado-service'
 ```
 
-Resultado esperado: `211 passed, 4 skipped` (os 4 testes de `tests/test_fluxo_real.py` só rodam dentro da demonstração).
+Resultado esperado: `224 passed, 4 skipped` (os 4 testes de `tests/test_fluxo_real.py` só rodam dentro da demonstração).
 
 ## Demonstração local
 
@@ -57,7 +57,7 @@ wsl sh -c 'docker compose -f services/mercado-service/compose.demo.yml stop'
 wsl sh -c 'docker compose -f services/mercado-service/compose.demo.yml down -v'
 ```
 
-A demonstração sobe PostgreSQL 16, Redpanda com os 12 tópicos do §7.3 e do §7.4, a migração 0001, um emissor de tokens de teste (`tests/demo_identity.py`), duas réplicas e um gateway Nginx em `http://localhost:18105`. O serviço `teste` publica eventos dos parceiros no Kafka, abre uma direta e um leilão pela API, e confere os eventos publicados pela outbox, a deduplicação no banco e a DLT. Credenciais e dados são exclusivos da demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
+A demonstração sobe PostgreSQL 16, Redpanda com os 12 tópicos do §7.3 e do §7.4, as migrações 0001 a 0003, um emissor de tokens de teste (`tests/demo_identity.py`), duas réplicas e um gateway Nginx em `http://localhost:18105`. O serviço `teste` publica eventos dos parceiros no Kafka, abre uma direta e um leilão pela API, e confere os eventos publicados pela outbox, a deduplicação no banco e a DLT. Credenciais e dados são exclusivos da demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
 
 ## Roteiro da apresentação
 
@@ -104,13 +104,13 @@ Para repetir a apresentação, basta rodar o passo 2 de novo: cada execução cr
 
 ## Conectar ao kit
 
-O [override](compose.mercado.yml) troca o build de `app1-mercado` e `app2-mercado` por este projeto e acrescenta `mercado-migrate`; as réplicas só sobem depois da migração. Informe `MERCADO_PROJECT_DIR` (caminho absoluto desta pasta), `MERCADO_DATABASE_URL` (role `svc_mercado`) e `MERCADO_MIGRATION_DATABASE_URL` (role `portal_ddl`), com host `pg-primary` e banco `portal_b2b`. Senhas com caracteres especiais vão codificadas na URL (`!` → `%21`, `#` → `%23`). Os tópicos do §7.3 e do §7.4 precisam existir no Redpanda (INT-MRC-03); sem eles, `/health/ready` responde 503.
+O [override](compose.mercado.yml) troca o build de `app1-mercado` e `app2-mercado` por este projeto e acrescenta `mercado-migrate`; as réplicas só sobem depois da migração. Informe `MERCADO_PROJECT_DIR` (caminho absoluto desta pasta), `MERCADO_DATABASE_URL` (role `svc_mercado`) e `MERCADO_MIGRATION_DATABASE_URL` (role `portal_ddl`), com host `pg-primary` e banco `portal_b2b`. Senhas com caracteres especiais vão codificadas na URL (`!` → `%21`, `#` → `%23`). Os 12 tópicos do §7.3 e do §7.4 precisam existir no Redpanda: o `scripts/init_topics.sh` do kit cria todos desde 03/12 ([`edc553c`](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/commit/edc553c), INT-MRC-03 resolvida). Se faltar algum, `/health/ready` responde 503.
 
 ## Deploy na AWS (ambiente de integração do kit)
 
-O workflow `.github/workflows/deploy-mercado.yml`, na raiz do repositório do grupo, segue o modelo do kit e, como o do Pedidos, roda os testes antes de publicar ([issue #47](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/47)): o build do serviço `teste` do [`compose.demo.yml`](compose.demo.yml), no alvo `test` do Dockerfile, roda a suíte, e o `run` executa o fluxo real (`tests/test_fluxo_real.py`) com PostgreSQL, Redpanda, o Identity de demonstração e as duas réplicas atrás do gateway. Se algum teste falhar, nada é publicado. Com os testes verdes, o workflow constrói a imagem `runtime` a partir de `services/mercado-service` e publica em `app1` e `app2` a cada push na `main` que mexa nessa pasta. Também dá para rodar manualmente, em **Actions → Run workflow**. Das 00:00 às 09:50 (horário de Brasília), as EC2 e o RDS do kit ficam desligados pelo agendamento da Infra: um push nesse horário falha no passo do SSM, mesmo com os testes verdes.
+O workflow `.github/workflows/deploy-mercado.yml`, na raiz do repositório do grupo, foi feito a partir do modelo do kit e, como o do Pedidos, roda os testes antes de publicar ([issue #47](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/47)): o build do serviço `teste` do [`compose.demo.yml`](compose.demo.yml), no alvo `test` do Dockerfile, roda a suíte, e o `run` executa o fluxo real (`tests/test_fluxo_real.py`) com PostgreSQL, Redpanda, o Identity de demonstração e as duas réplicas atrás do gateway. Se algum teste falhar, nada é publicado. Com os testes verdes, o workflow constrói a imagem `runtime` a partir de `services/mercado-service` e publica em `app1` e `app2` a cada push na `main` que mexa nessa pasta. Também dá para rodar manualmente, em **Actions → Run workflow**. Das 00:00 às 09:50 (horário de Brasília), as EC2 e o RDS do kit ficam desligados pelo agendamento da Infra: um push nesse horário falha no passo do SSM, mesmo com os testes verdes. O modelo atual do kit (`docs/templates/deploy-microservico.yml`) também faz a varredura Trivy da imagem e publica primeiro na `app1` e depois na `app2`; este workflow ainda publica nas duas ao mesmo tempo, sem a varredura.
 
-O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DATABASE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `PORT` e, para a observabilidade, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT` e `ENVIRONMENT`.
+O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DATABASE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `PORT`, as de segurança do Kafka (`KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` e `KAFKA_SSL_CAFILE`) e, para a observabilidade, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT` e `ENVIRONMENT`.
 
 Observabilidade, como no guia do kit (`docs/GUIA-OBSERVABILIDADE-GRUPOS.md`): logs JSON no `stdout` com o `correlationId` da requisição ou do evento; `/metrics` com `http_requests_total` e `http_request_duration_seconds` por rota; spans OpenTelemetry exportados ao ADOT Collector, com o `traceparent` no cabeçalho das mensagens Kafka (nunca no envelope).
 
@@ -119,7 +119,11 @@ Observabilidade, como no guia do kit (`docs/GUIA-OBSERVABILIDADE-GRUPOS.md`): lo
 | `JWKS_URL` | Usa `http://usuarios-service:8101/.well-known/jwks.json` (Identity na rede interna da AWS) |
 | `MIGRATION_DATABASE_URL` (role `portal_ddl`) | O container não migra. Na AWS, o DDL do schema `mercado` (migrações `0001` a `0003`) fica com o grupo de Banco de Dados ([issue #4 do BDSD](https://github.com/zzMaverick/BDSD/issues/4)) |
 | `KAFKA_GROUP_ID` | `mercado-service-v1` |
+| `KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT`, como no ambiente local, no CI e na AWS antes do cluster seguro. Com `SASL_SSL` (cluster Redpanda com TLS e SCRAM do kit, RNF-20), o produtor e o consumidor usam as variáveis abaixo |
+| `KAFKA_SASL_MECHANISM` | `SCRAM-SHA-256`. Só vale com `SASL_SSL` ou `SASL_PLAINTEXT` |
+| `KAFKA_SASL_USERNAME` e `KAFKA_SASL_PASSWORD` | Obrigatórias com `SASL_SSL` ou `SASL_PLAINTEXT`: sem elas, o container não sobe. A senha não aparece em logs nem em mensagens de erro |
+| `KAFKA_SSL_CAFILE` | Com `SSL` ou `SASL_SSL`, valida o broker pelos certificados do sistema. No kit, `/etc/portal-certs/ca.crt`, montado pelo `docker-compose.aws.yml`. Caminho ilegível ou certificado inválido impedem a subida |
 
 Quando `MIGRATION_DATABASE_URL` existe, o container roda `alembic upgrade head` antes de subir. Uma trava no banco serializa as duas réplicas.
 
-O tópico `demanda_cancelada` ainda não está entre os oficiais do kit ([issue #9 do kit](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/9)): até a Infra criá-lo, o `/health/ready` responde 503. O `/health/ready` também exige o schema `mercado` com a migração `0003`, aplicada na AWS pelo grupo de Banco de Dados.
+O `/health/ready` responde 503 enquanto faltar algum dos 12 tópicos no Redpanda ou o schema `mercado` com a migração `0003` no banco. O `demanda_cancelada`, último tópico que faltava no kit, entrou em 03/12 ([issue #9 do kit](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/9)).
