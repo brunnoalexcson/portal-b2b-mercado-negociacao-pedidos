@@ -147,7 +147,9 @@ services:
       MERCADO_IDENTITY_URL: http://identity:8000
       DATABASE_URL: postgresql://svc_mercado:mercado_demo_app@db:5432/portal_b2b
       KAFKA_BOOTSTRAP_SERVERS: broker:9092
-    command: ["python", "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "tests/test_fluxo_real.py"]
+      # DG-72: tests/test_bdsd.py cria bancos descartáveis com o modelo do BDSD neste mesmo PostgreSQL
+      MERCADO_BDSD_ADMIN_URL: postgresql://demo_admin:mercado_demo_admin@db:5432/portal_b2b
+    command: ["python", "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "tests/test_fluxo_real.py", "tests/test_bdsd.py"]
     depends_on:
       - gateway
 
