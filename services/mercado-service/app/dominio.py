@@ -9,7 +9,7 @@ from typing import Callable
 from uuid import uuid4
 
 from app import contratos
-from app.contratos import CTX, MAX_QUANTIDADE, MAX_VALOR, Q2, Q4, EventoInvalido, q2, q4
+from app.contratos import CTX, MAX_QUANTIDADE, MAX_VALOR, Q2, Q4, EventoInvalido, q2, q4, qi
 from app.jsonio import utc
 from app.portas import Clock, ConfigMercado, EventBus, MercadoRepositorio, RepositorioIndisponivel
 
@@ -704,7 +704,7 @@ class Mercado:
     def _item_saida(item: dict) -> dict:
         return {
             "fornecimentoId": item["fornecimentoId"], "fornecedorId": item["fornecedorId"],
-            "quantidade": q2(item["quantidade"]), "precoUnitario": q2(item["precoUnitario"]),
+            "quantidade": qi(item["quantidade"]), "precoUnitario": q2(item["precoUnitario"]),
             "valorItem": q2(item["valorItem"]), "participacao": q4(item["participacao"]),
             "origem": item["origem"],
         }
@@ -723,7 +723,7 @@ class Mercado:
             "produtoId": negociacao["produtoId"], "unidade": negociacao["unidade"],
             "situacao": negociacao["situacao"], "demandaId": negociacao["demandaId"],
             "compradorId": negociacao["compradorId"], "compraImediata": negociacao["compraImediata"],
-            "quantidadeTotal": q2(negociacao["quantidadeTotal"]),
+            "quantidadeTotal": qi(negociacao["quantidadeTotal"]),
             "valorReferencia": q2(negociacao["valorReferencia"]),
             "precoInicial": opcional(negociacao["precoInicial"]),
             "incrementoMinimo": opcional(negociacao["incrementoMinimo"]),
@@ -744,12 +744,12 @@ class Mercado:
         return {
             "sugestaoId": sugestao["sugestaoId"], "produtoId": sugestao["produtoId"],
             "unidade": produto["unidade"] if produto else None, "situacao": sugestao["situacao"],
-            "excessoDemanda": q2(sugestao["excessoDemanda"]),
-            "quantidadeNoLote": q2(sum((aceite["quantidade"] for aceite in aceites), ZERO)),
+            "excessoDemanda": qi(sugestao["excessoDemanda"]),
+            "quantidadeNoLote": qi(sum((aceite["quantidade"] for aceite in aceites), ZERO)),
             "fornecedoresNoLote": len({aceite["fornecedorId"] for aceite in aceites}),
             "janelaEncerraEm": sugestao["janelaEncerraEm"],
             "duracaoLeilaoHoras": self._duracao_leilao(sugestao),
-            "minhaParticipacao": ({"fornecimentoId": meus[0]["fornecimentoId"], "quantidade": q2(meus[0]["quantidade"])}
+            "minhaParticipacao": ({"fornecimentoId": meus[0]["fornecimentoId"], "quantidade": qi(meus[0]["quantidade"])}
                                   if meus else None),
             "negociacaoId": sugestao["negociacaoId"], "agora": agora,
         }
@@ -759,8 +759,8 @@ class Mercado:
         return {
             "demandaId": demanda["demandaId"], "demandaOrigemId": demanda["demandaOrigemId"],
             "produtoId": demanda["produtoId"], "unidade": demanda["unidade"],
-            "quantidade": q2(demanda["quantidade"]), "saldo": q2(demanda["saldo"]),
-            "emNegociacao": q2(demanda["emNegociacao"]), "saldoNegociavel": q2(saldo_negociavel(demanda)),
+            "quantidade": qi(demanda["quantidade"]), "saldo": qi(demanda["saldo"]),
+            "emNegociacao": qi(demanda["emNegociacao"]), "saldoNegociavel": qi(saldo_negociavel(demanda)),
             "precoMaximo": None if demanda["precoMaximo"] is None else q2(demanda["precoMaximo"]),
             "destino": demanda["destino"], "prazoDesejado": demanda["prazoDesejado"],
             "situacao": demanda["situacao"], "prazoVencido": demanda["prazoVencido"],
@@ -779,8 +779,8 @@ class Mercado:
             excesso = demanda_total - oferta_total if situacao == DEMANDA_EXCEDENTE else ZERO
             return {
                 "produtoId": produto_id, "unidade": produto["unidade"] if produto else None,
-                "ofertaTotal": q2(oferta_total), "demandaTotal": q2(demanda_total), "situacao": situacao,
-                "situacaoDesde": gravada["situacaoDesde"] if gravada else None, "excessoDemanda": q2(excesso),
+                "ofertaTotal": qi(oferta_total), "demandaTotal": qi(demanda_total), "situacao": situacao,
+                "situacaoDesde": gravada["situacaoDesde"] if gravada else None, "excessoDemanda": qi(excesso),
                 "sugestaoId": sugestao["sugestaoId"] if sugestao else None, "agora": agora,
             }
 
@@ -804,7 +804,7 @@ class Mercado:
             listadas.sort(key=lambda par: chave_vitrine(*par))
             itens = [{
                 "fornecimentoId": oferta["fornecimentoId"], "fornecedorId": oferta["fornecedorId"],
-                "preco": q2(oferta["preco"]), "quantidadeDisponivel": q2(livre), "origem": oferta["origem"],
+                "preco": q2(oferta["preco"]), "quantidadeDisponivel": qi(livre), "origem": oferta["origem"],
                 "apta": None if demanda is None else oferta_apta(oferta, livre, demanda, agora),
             } for oferta, livre in listadas]
             return paginar(itens, pagina, tamanho)
@@ -823,7 +823,7 @@ class Mercado:
                                                         (pagina - 1) * tamanho, tamanho)
             return {"items": [{
                 "negociacaoId": n["negociacaoId"], "modo": n["modo"], "produtoId": n["produtoId"],
-                "situacao": n["situacao"], "quantidadeTotal": q2(n["quantidadeTotal"]),
+                "situacao": n["situacao"], "quantidadeTotal": qi(n["quantidadeTotal"]),
                 "valorReferencia": q2(n["valorReferencia"]), "definidaEm": n["definidaEm"],
             } for n in itens], "page": pagina, "size": tamanho, "total": total}
 

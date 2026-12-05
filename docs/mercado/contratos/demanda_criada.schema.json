@@ -60,18 +60,15 @@
       "properties": {
         "demandaId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "compradorId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "produtoId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "unidade": {
           "enum": [
@@ -83,8 +80,9 @@
           ]
         },
         "quantidade": {
-          "type": "number",
-          "exclusiveMinimum": 0
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
         },
         "precoMaximo": {
           "type": [

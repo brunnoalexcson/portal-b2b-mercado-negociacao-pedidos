@@ -56,8 +56,7 @@
       "properties": {
         "produtoId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "nome": {
           "type": "string",

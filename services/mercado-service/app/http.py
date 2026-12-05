@@ -24,7 +24,6 @@ PREFIXO = "/api/v1/mercado"
 SERVICO = "mercado-service"
 # correlationId da requisição em curso, para os logs sem `extra` (inclusive o acesso do uvicorn)
 CORRELACAO_HTTP: ContextVar[str | None] = ContextVar("correlacao_http", default=None)
-ID_HTTP = re.compile(r"[A-Za-z0-9._-]{1,64}")
 CHAVE_HTTP = re.compile(r"[A-Za-z0-9._-]{1,128}")
 INTEIRO = re.compile(r"[0-9]{1,9}")   # page e size: até 9 dígitos (§7.2)
 MAX_DURACAO_HORAS = 999999   # DG-70: sem máximo de negócio; o limite só evita estourar a data (≈ 114 anos)
@@ -145,10 +144,11 @@ def autenticar(contexto: ContextoHttp, cabecalho: str | None) -> Ator:
     if type(exp) is not int or exp <= int(contexto.mercado.agora().timestamp()):
         raise ErroMercado("TOKEN_INVALIDO")
     tenant, escopo = claims.get("tenant_id"), claims.get("active_scope")
-    if (claims.get("view_mode") != "SINGLE" or not isinstance(tenant, str) or not tenant.strip()
-            or len(tenant) > 64 or escopo is None):
+    # DG-71: a empresa é o UUID de public.empresa; em minúsculas, como os IDs dos eventos.
+    if (claims.get("view_mode") != "SINGLE" or not isinstance(tenant, str) or not UUID_TEXTO.fullmatch(tenant)
+            or escopo is None):
         raise ErroMercado("CONTEXTO_NAO_SELECIONADO")
-    return Ator(tenant, escopo, sub)
+    return Ator(tenant.lower(), escopo, sub)
 
 
 # ---------------------------------------------------------------- validação de entrada (§7.2)
@@ -158,15 +158,13 @@ def _invalida():
 
 
 def validar_id(valor: str) -> str:
-    if not isinstance(valor, str) or not ID_HTTP.fullmatch(valor):
-        _invalida()
-    return valor
-
-
-def validar_uuid(valor: str) -> str:
-    if not UUID_TEXTO.fullmatch(valor):
+    """IDs na URL e no corpo são UUID (DG-71); comparados e guardados em minúsculas."""
+    if not isinstance(valor, str) or not UUID_TEXTO.fullmatch(valor):
         _invalida()
     return valor.lower()
+
+
+validar_uuid = validar_id
 
 
 def paginacao(request: Request) -> tuple[int, int]:
@@ -214,8 +212,9 @@ def ler_corpo(bruto: bytes, obrigatorios: tuple[str, ...], opcionais: tuple[str,
 
 
 def quantidade(valor):
+    """Inteira de 1 a MAX_QUANTIDADE (DG-71)."""
     try:
-        return contratos.validar_numero(valor, "quantidade", positivo=True, maximo=MAX_QUANTIDADE)
+        return contratos.validar_quantidade(valor, "quantidade", positiva=True)
     except EventoInvalido:
         _invalida()
 
@@ -269,8 +268,8 @@ def _rotas() -> APIRouter:
             "type": "object", "additionalProperties": False, "required": list(obrigatorios),
             "properties": propriedades}}}}}
 
-    id_schema = {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"}
-    qtd_schema = {"type": "number", "exclusiveMinimum": 0, "maximum": 9999999999.99}
+    id_schema = {"type": "string", "format": "uuid"}
+    qtd_schema = {"type": "integer", "minimum": 1, "maximum": int(MAX_QUANTIDADE)}
 
     def query_openapi(*parametros):
         # Só documenta os parâmetros de query no /docs; a validação continua no serviço (§7.2, §10).
@@ -297,7 +296,7 @@ def _rotas() -> APIRouter:
                 _invalida()
             produto = validar_id(produtoId)
             if demanda is not None:
-                validar_id(demanda)
+                demanda = validar_id(demanda)
             pagina, tamanho = paginacao(request)
             return json_response(ctx.mercado.vitrine(produto, ator.empresa, demanda, pagina, tamanho))
         return await executar(request, "/api/v1/mercado/produtos/{produtoId}/ofertas", AMBOS, acao)

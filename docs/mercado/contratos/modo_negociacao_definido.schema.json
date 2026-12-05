@@ -76,9 +76,7 @@
         },
         "produtoId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "pattern": "\\S"
+          "format": "uuid"
         },
         "unidade": {
           "enum": [
@@ -90,8 +88,9 @@
           ]
         },
         "quantidadeTotal": {
-          "type": "number",
-          "exclusiveMinimum": 0
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
         },
         "valorReferencia": {
           "type": "number",
@@ -115,26 +114,23 @@
             "properties": {
               "demandaId": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 64,
-                "pattern": "\\S"
+                "format": "uuid"
               },
               "demandaOrigemId": {
                 "type": [
                   "string",
                   "null"
                 ],
-                "pattern": "\\S"
+                "format": "uuid"
               },
               "compradorId": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 64,
-                "pattern": "\\S"
+                "format": "uuid"
               },
               "quantidade": {
-                "type": "number",
-                "exclusiveMinimum": 0
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
               },
               "precoMaximo": {
                 "type": [
@@ -190,19 +186,16 @@
             "properties": {
               "fornecimentoId": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 64,
-                "pattern": "\\S"
+                "format": "uuid"
               },
               "fornecedorId": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 64,
-                "pattern": "\\S"
+                "format": "uuid"
               },
               "quantidade": {
-                "type": "number",
-                "exclusiveMinimum": 0
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
               },
               "precoUnitario": {
                 "type": "number",

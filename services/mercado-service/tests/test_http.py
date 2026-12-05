@@ -97,26 +97,29 @@ def test_json_le_numeros_como_decimal():
     assert type(loads('{"q": 7.5}')["q"]) is Decimal
 
 
-def test_api_aceita_0_1_7_5_9_99_e_30_000_e_recusa_0_001_e_texto(api):
+def test_api_aceita_quantidade_inteira_e_recusa_fracionada_e_texto(api):
+    """DG-71: quantidades inteiras, como o INT do public do BDSD; `30.000` é inteiro e vale como 30."""
     api.amb.cenario_s()
     api.amb.oferta(OF_W, hora="12:01")
-    api.amb.oferta(OF_V, FORN_Z, P, "8.50", "50.00", origem=None, hora="12:01")
+    api.amb.oferta(OF_V, FORN_Z, P, "8.50", "50", origem=None, hora="12:01")
     api.amb.em("12:02")
-    for oferta, texto, esperado in ((OF_Y, "0.1", "0.10"), (OF_X, "7.5", "7.50"), (OF_W, "9.99", "9.99"),
-                                    (OF_V, "30.000", "30.00")):
+    for oferta, texto, esperado in ((OF_Y, "1", "1"), (OF_X, "7", "7"), (OF_W, "9", "9"), (OF_V, "30.000", "30")):
         resposta = direta(api, DEM_A, oferta, texto)
         assert resposta.status_code == 201, resposta.text
-        assert f'"quantidadeTotal": {esperado}' in resposta.text
-    assert corpo(api.get(f"/api/v1/mercado/demandas/{DEM_A}"))["emNegociacao"] == D("47.59")
-    for texto in ("0.001", '"30.00"'):
-        assert codigo(direta(api, DEM_A, OF_Q, texto)) == (422, "VALIDACAO_INVALIDA")
+        assert f'"quantidadeTotal": {esperado},' in resposta.text
+        assert f'"quantidade": {esperado},' in resposta.text
+    demanda = corpo(api.get(f"/api/v1/mercado/demandas/{DEM_A}"))
+    assert (demanda["emNegociacao"], demanda["saldoNegociavel"]) == (47, 3)
+    for texto in ("0.1", "7.5", "0.001", "1.01", '"30"', "2147483648"):
+        assert codigo(direta(api, DEM_A, OF_Q, texto)) == (422, "VALIDACAO_INVALIDA"), texto
     aceite = api.amb.publicados("modo_negociacao_definido")[0]["payload"]["ofertas"][0]["quantidade"]
-    assert str(aceite) == "0.10"
+    assert aceite == 1 and type(aceite) is int
 
 
 @pytest.mark.parametrize("texto,resultado,guardado", [
-    ("0.1", "aplicado", "0.10"), ("7.5", "aplicado", "7.50"), ("9.99", "aplicado", "9.99"),
-    ("30.000", "aplicado", "30.00"), ("0.001", "dlt", None), ('"30.00"', "dlt", None),
+    ("1", "aplicado", "1.00"), ("7", "aplicado", "7.00"), ("30.000", "aplicado", "30.00"),
+    ("2147483647", "aplicado", "2147483647.00"), ("2147483648", "dlt", None), ("7.5", "dlt", None),
+    ("0.1", "dlt", None), ("0.001", "dlt", None), ('"30.00"', "dlt", None),
 ])
 def test_consumo_aceita_e_recusa_os_mesmos_numeros(texto, resultado, guardado):
     amb = Ambiente()
@@ -144,7 +147,7 @@ def test_ca15_balanco_pela_api(api):
         "produtoId": P, "unidade": "TON", "ofertaTotal": D("100.00"), "demandaTotal": D("130.00"),
         "situacao": "DEMANDA_EXCEDENTE", "situacaoDesde": "2026-11-20T11:57:00.000Z", "excessoDemanda": D("30.00"),
         "sugestaoId": s1(api), "agora": "2026-11-20T12:00:00.000Z"}
-    assert '"ofertaTotal": 100.00' in resposta.text
+    assert '"ofertaTotal": 100, "demandaTotal": 130,' in resposta.text and '"excessoDemanda": 30,' in resposta.text
 
 
 def test_ca26_direta_pela_api_com_location(api):
@@ -266,10 +269,13 @@ def test_ca32_escopo_e_corpo_invalidos(api):
         '{"demandaId": ', "[]", "",
     ):
         assert codigo(api.post(rota, texto=texto)) == (422, "VALIDACAO_INVALIDA"), texto
-    api.amb.atualizar_oferta(OF_Y, "12:01", preco="0.01")
-    assert codigo(direta(api, DEM_A, OF_Y, "0.01")) == (422, "VALIDACAO_INVALIDA")
+    assert codigo(direta(api, DEM_A, OF_Y, "12.5")) == (422, "VALIDACAO_INVALIDA")
+    api.amb.dem_b()
+    api.amb.atualizar_oferta(OF_Y, "12:01", preco="3000000000000.00")
+    assert codigo(direta(api, DEM_B, OF_Y, "40", empresa=COMP_B)) == (422, "VALIDACAO_INVALIDA")
     assert api.amb.publicados() == []
-    assert corpo(api.get(f"/api/v1/mercado/demandas/{DEM_A}"))["emNegociacao"] == D("0.00")
+    assert corpo(api.get(f"/api/v1/mercado/demandas/{DEM_A}"))["emNegociacao"] == 0
+    assert corpo(api.get(f"/api/v1/mercado/demandas/{DEM_B}", empresa=COMP_B))["emNegociacao"] == 0
 
 
 def test_ca33_idempotency_key_repetida_e_compra_imediata(api):
@@ -302,7 +308,7 @@ def test_idempotencia_escopo_por_empresa_formato_e_rejeicao_nao_memoriza(api):
     api.amb.cenario_e()
     assert codigo(direta(api, DEM_A, OF_Y, "1.00", headers={"Idempotency-Key": "com espaco"})) == (
         422, "VALIDACAO_INVALIDA")
-    assert codigo(direta(api, DEM_A, OF_Y, "50.01", headers={"Idempotency-Key": "k-2"})) == (
+    assert codigo(direta(api, DEM_A, OF_Y, "51", headers={"Idempotency-Key": "k-2"})) == (
         422, "QUANTIDADE_ACIMA_DO_SALDO")
     assert direta(api, DEM_A, OF_Y, "1.00", headers={"Idempotency-Key": "k-2"}).status_code == 201
     assert direta(api, DEM_B, OF_Y, "1.00", empresa=COMP_B, headers={"Idempotency-Key": "k-2"}).status_code == 201
@@ -364,6 +370,8 @@ def test_ca53_token_ausente_sem_contexto_e_escopo_errado(api):
     ("sem tenant", lambda a: "Bearer " + a.token(tenant_id=SEM), 403),
     ("tenant vazio", lambda a: "Bearer " + a.token(tenant_id=""), 403),
     ("tenant nulo", lambda a: "Bearer " + a.token(tenant_id=None), 403),
+    ("tenant não UUID", lambda a: "Bearer " + a.token(tenant_id="emp-1"), 403),
+    ("tenant UUID em maiúsculas", lambda a: "Bearer " + a.token(tenant_id="30000000-0000-4000-8000-0000000000AB"), 200),
     ("escopo nulo", lambda a: "Bearer " + a.token(escopo=None), 403),
     ("sem view_mode", lambda a: "Bearer " + a.token(view_mode=SEM), 403),
     ("tenant admin", lambda a: "Bearer " + a.token(escopo="TENANT_ADMIN"), 403),
@@ -382,6 +390,40 @@ def test_token_vem_antes_da_validacao_e_dos_recursos(api):
     assert codigo(api.get("/api/v1/mercado/produtos/id%20inv%C3%A1lido/balanco")) == (422, "VALIDACAO_INVALIDA")
     assert codigo(api.get("/api/v1/mercado/negociacoes/nao-e-uuid")) == (422, "VALIDACAO_INVALIDA")
     assert codigo(api.get(f"/api/v1/mercado/produtos/{'x' * 65}/ofertas")) == (422, "VALIDACAO_INVALIDA")
+    # DG-71: IDs de negócio são UUID, na URL, na query e no corpo.
+    assert codigo(api.get("/api/v1/mercado/produtos/p1/balanco")) == (422, "VALIDACAO_INVALIDA")
+    assert codigo(api.get(f"/api/v1/mercado/produtos/{P}/ofertas?demandaId=dem-1")) == (422, "VALIDACAO_INVALIDA")
+    assert codigo(direta(api, "dem-1", OF_Y, "1")) == (422, "VALIDACAO_INVALIDA")
+    assert codigo(direta(api, DEM_A, "oferta-y", "1")) == (422, "VALIDACAO_INVALIDA")
+
+
+DEM_HEX = "36000000-0000-4000-8000-0000000000ab"
+COMP_HEX = "30000000-0000-4000-8000-0000000000cd"
+OF_HEX = "34000000-0000-4000-8000-0000000000ef"
+P_HEX = "35000000-0000-4000-8000-0000000000fa"
+
+
+def test_uuid_em_maiusculas_na_url_no_corpo_no_token_e_nos_eventos_vale_como_minusculas(api):
+    """DG-71: o serviço compara, grava e publica os IDs em minúsculas."""
+    api.amb.produto(P_HEX.upper(), "Milho em grão", hora="11:00")
+    api.amb.oferta(OF_HEX.upper(), FORN_Z, P_HEX.upper(), "8.00", "30", origem=None, hora="11:40")
+    api.amb.demanda(DEM_HEX.upper(), COMP_HEX.upper(), P_HEX.upper(), "20", preco_maximo="9.00", hora="11:55")
+    api.amb.em("12:00")
+    assert set(api.amb.repo.tabela("demandas")) == {DEM_HEX}
+    for empresa, demanda in ((COMP_HEX.upper(), DEM_HEX.upper()), (COMP_HEX, DEM_HEX)):
+        resposta = api.get(f"/api/v1/mercado/demandas/{demanda}", token=api.token(empresa))
+        assert resposta.status_code == 200 and corpo(resposta)["demandaId"] == DEM_HEX
+    vitrine = api.get(f"/api/v1/mercado/produtos/{P_HEX.upper()}/ofertas?demandaId={DEM_HEX.upper()}",
+                      token=api.token(COMP_HEX.upper()))
+    assert vitrine.status_code == 200
+    assert [(item["fornecimentoId"], item["apta"]) for item in corpo(vitrine)["items"]] == [(OF_HEX, True)]
+    criada = direta(api, DEM_HEX.upper(), OF_HEX.upper(), "10", token=api.token(COMP_HEX.upper()))
+    assert criada.status_code == 201, criada.text
+    dados = corpo(criada)
+    assert (dados["demandaId"], dados["compradorId"], dados["produtoId"], dados["itens"][0]["fornecimentoId"]) == (
+        DEM_HEX, COMP_HEX, P_HEX, OF_HEX)
+    [mensagem] = api.amb.publicados("modo_negociacao_definido")
+    assert mensagem["payload"]["demandas"][0]["compradorId"] == COMP_HEX
 
 
 def test_ca54_chaves_publicas_indisponiveis(api):

@@ -19,7 +19,7 @@ def test_valor_item_arredonda_meio_para_cima():
     assert valor_item(D("60.00"), D("8.00")) == D("480.00")
     assert valor_item(D("0.01"), D("0.01")) == D("0.00")
     assert valor_item(D("0.05"), D("0.10")) == D("0.01")
-    assert valor_item(D("9999999999.99"), D("99999999999999.99")) > D("99999999999999.99")
+    assert valor_item(D("2147483647"), D("99999999999999.99")) > D("99999999999999.99")
 
 
 def test_incremento_minimo():
@@ -98,11 +98,15 @@ def test_lote_respeita_limites_tecnicos_na_ordem():
     assert len(itens) == 1000
     assert itens[-1]["fornecimentoId"] == "o999"
 
-    grandes = {"a": _oferta("a", "9999999999.99", "1.00"), "b": _oferta("b", "1.00", "1.00"),
-               "c": _oferta("c", "9000000000.00", "11111.12"), "d": _oferta("d", "0.01", "1.00")}
-    itens = montar_lote([_aceite("a", "9999999999.99"), _aceite("b", "1.00"), _aceite("c", "9000000000.00"),
-                         _aceite("d", "0.01")], grandes)
+    # DG-71: a soma do lote vai até o INT do public (2147483647); o que estoura sai, na ordem do lote.
+    grandes = {"a": _oferta("a", "2147483647", "1.00"), "b": _oferta("b", "1", "1.00"),
+               "c": _oferta("c", "2000000000", "50000.00"), "d": _oferta("d", "1", "1.00")}
+    itens = montar_lote([_aceite("a", "2147483647"), _aceite("b", "1"), _aceite("c", "2000000000"),
+                         _aceite("d", "1")], grandes)
     assert [i["fornecimentoId"] for i in itens] == ["a"]
+    valor_alto = {"c": _oferta("c", "2000000000", "50000.00"), "d": _oferta("d", "1", "1.00")}
+    itens = montar_lote([_aceite("c", "2000000000"), _aceite("d", "1")], valor_alto)
+    assert [i["fornecimentoId"] for i in itens] == ["d"]
 
 
 def test_percentual_publicado_tem_no_minimo_duas_casas():

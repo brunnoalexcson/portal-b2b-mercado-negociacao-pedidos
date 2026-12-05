@@ -11,7 +11,8 @@ FONTE = "mercado-service"
 VERSAO = "1.0"
 TOPICO_DLT = "mercado.dlt"
 
-MAX_QUANTIDADE = Decimal("9999999999.99")
+# DG-71: quantidades inteiras até o máximo do INT do public do BDSD (fornecimento, demanda e pedido).
+MAX_QUANTIDADE = Decimal(2147483647)
 MAX_VALOR = Decimal("99999999999999.99")
 Q2 = Decimal("0.01")
 Q4 = Decimal("0.0001")
@@ -44,6 +45,11 @@ def q2(valor: Decimal) -> Decimal:
 
 def q4(valor: Decimal) -> Decimal:
     return valor.quantize(Q4, rounding=ROUND_HALF_UP, context=CTX)
+
+
+def qi(valor: Decimal) -> int:
+    """Quantidade na saída: inteiro JSON (DG-71). As quantidades já entram inteiras."""
+    return int(valor.to_integral_value(rounding=ROUND_HALF_UP))
 
 
 def formatar_percentual(valor: Decimal) -> Decimal:
@@ -122,7 +128,7 @@ class _Payload:
         return validar_instante(self.obrigatorio(nome), self.campo(nome))
 
     def quantidade(self, nome, positiva=True):
-        return validar_numero(self.obrigatorio(nome), self.campo(nome), positivo=positiva, maximo=MAX_QUANTIDADE)
+        return validar_quantidade(self.obrigatorio(nome), self.campo(nome), positiva=positiva)
 
     def valor(self, nome, positivo=False):
         return validar_numero(self.obrigatorio(nome), self.campo(nome), positivo=positivo, maximo=MAX_VALOR)
@@ -135,9 +141,10 @@ class _Payload:
 
 
 def validar_id(valor, campo):
-    if not isinstance(valor, str) or not valor.strip() or len(valor) > 64:
+    """IDs de negócio são UUID, como as chaves do public do BDSD (DG-71); guardados em minúsculas."""
+    if not isinstance(valor, str) or not UUID_TEXTO.fullmatch(valor):
         _invalido(campo)
-    return valor
+    return valor.lower()
 
 
 def validar_instante(valor, campo) -> datetime:
@@ -166,6 +173,20 @@ def validar_numero(valor, campo, *, positivo: bool, maximo: Decimal) -> Decimal:
     return q2(valor) + Decimal("0.00")
 
 
+def validar_quantidade(valor, campo, *, positiva: bool) -> Decimal:
+    """Quantidade inteira, como as colunas INT do public do BDSD (DG-71): número JSON sem parte fracionária
+    (`60` e `60.00` valem; `60.5` não), nunca texto, booleano nem float, de 0 (1 se `positiva`) a
+    MAX_QUANTIDADE."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, Decimal)):
+        _invalido(campo)
+    numero = Decimal(valor) if isinstance(valor, int) else valor
+    if not numero.is_finite() or numero < (1 if positiva else 0) or numero > MAX_QUANTIDADE:
+        _invalido(campo)
+    if numero != numero.to_integral_value():
+        _invalido(campo)
+    return q2(numero) + Decimal("0.00")
+
+
 def validar_local(valor, campo) -> dict:
     if not isinstance(valor, dict):
         _invalido(campo)
@@ -185,9 +206,7 @@ def _id_opcional(p: _Payload, nome, anulavel):
     valor = p.opcional(nome)
     if valor is _AUSENTE or (valor is None and anulavel):
         return None
-    if not isinstance(valor, str) or not 1 <= len(valor) <= 64:
-        _invalido(p.campo(nome))
-    return valor
+    return validar_id(valor, p.campo(nome))
 
 
 def _preco_maximo(p: _Payload):
@@ -339,7 +358,7 @@ def _local_saida(local):
 def item_evento(item: dict) -> dict:
     return {
         "fornecimentoId": item["fornecimentoId"], "fornecedorId": item["fornecedorId"],
-        "quantidade": q2(item["quantidade"]), "precoUnitario": q2(item["precoUnitario"]),
+        "quantidade": qi(item["quantidade"]), "precoUnitario": q2(item["precoUnitario"]),
         "valorItem": q2(item["valorItem"]), "participacao": q4(item["participacao"]),
         "origem": _local_saida(item["origem"]),
     }
@@ -351,7 +370,7 @@ def evento_modo_negociacao_definido(negociacao: dict, demanda: dict | None, agor
     if demanda is not None:
         demandas.append({
             "demandaId": demanda["demandaId"], "demandaOrigemId": demanda["demandaOrigemId"],
-            "compradorId": demanda["compradorId"], "quantidade": q2(negociacao["itens"][0]["quantidade"]),
+            "compradorId": demanda["compradorId"], "quantidade": qi(negociacao["itens"][0]["quantidade"]),
             "precoMaximo": None if demanda["precoMaximo"] is None else q2(demanda["precoMaximo"]),
             "destino": _local_saida(demanda["destino"]),
             "prazoDesejado": None if demanda["prazoDesejado"] is None else instante(demanda["prazoDesejado"]),
@@ -359,7 +378,7 @@ def evento_modo_negociacao_definido(negociacao: dict, demanda: dict | None, agor
     payload = {
         "negociacaoId": negociacao["negociacaoId"], "modo": negociacao["modo"],
         "compraImediata": negociacao["compraImediata"], "produtoId": negociacao["produtoId"],
-        "unidade": negociacao["unidade"], "quantidadeTotal": q2(negociacao["quantidadeTotal"]),
+        "unidade": negociacao["unidade"], "quantidadeTotal": qi(negociacao["quantidadeTotal"]),
         "valorReferencia": q2(negociacao["valorReferencia"]), "demandas": demandas,
         "ofertas": [item_evento(item) for item in negociacao["itens"]],
         "definidaEm": instante(negociacao["definidaEm"]),
@@ -371,7 +390,7 @@ def evento_leilao_iniciado(negociacao: dict, percentual: Decimal, agora: datetim
     payload = {
         "negociacaoId": negociacao["negociacaoId"], "sugestaoId": negociacao["sugestaoId"],
         "produtoId": negociacao["produtoId"], "unidade": negociacao["unidade"],
-        "quantidadeTotal": q2(negociacao["quantidadeTotal"]), "precoInicial": q2(negociacao["precoInicial"]),
+        "quantidadeTotal": qi(negociacao["quantidadeTotal"]), "precoInicial": q2(negociacao["precoInicial"]),
         "incrementoMinimo": q2(negociacao["incrementoMinimo"]),
         "incrementoMinimoPercentual": formatar_percentual(percentual),
         "itens": [item_evento(item) for item in negociacao["itens"]],

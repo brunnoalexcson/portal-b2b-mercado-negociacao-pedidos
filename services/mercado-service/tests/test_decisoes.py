@@ -31,7 +31,7 @@ def test_decisao_2_saldo_negociavel_nunca_fica_negativo():
     assert (resposta["saldo"], resposta["emNegociacao"], resposta["saldoNegociavel"]) == (
         D("10.00"), D("20.00"), D("0.00"))
     assert amb.mercado.balanco(P)["demandaTotal"] == D("0.00")
-    assert erro(amb.direta, COMP_A, DEM_A, OF_W, "0.01") == "QUANTIDADE_ACIMA_DO_SALDO"
+    assert erro(amb.direta, COMP_A, DEM_A, OF_W, "1") == "QUANTIDADE_ACIMA_DO_SALDO"
 
 
 def test_decisao_3_unidade_do_leilao_vem_do_primeiro_item_sem_produto():

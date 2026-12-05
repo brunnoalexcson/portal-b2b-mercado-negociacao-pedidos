@@ -11,7 +11,7 @@
     "compradorId": "30000000-0000-4000-8000-000000000001",
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidade": 50.00,
+    "quantidade": 50,
     "precoMaximo": 9.00,
     "destino": {
       "cidade": "Anápolis",

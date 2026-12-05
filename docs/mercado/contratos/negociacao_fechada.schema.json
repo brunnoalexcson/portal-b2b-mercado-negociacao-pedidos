@@ -67,8 +67,7 @@
         },
         "produtoId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "status": {
           "enum": [
@@ -82,15 +81,15 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "format": "uuid"
         },
         "demandaId": {
           "type": [
             "string",
             "null"
           ],
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "alocacoes": {
           "type": "array",
@@ -104,12 +103,12 @@
             "properties": {
               "fornecimentoId": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 64
+                "format": "uuid"
               },
               "quantidade": {
-                "type": "number",
-                "exclusiveMinimum": 0
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
               }
             }
           }

@@ -5,7 +5,7 @@
 | Campo | Valor |
 |---|---|
 | Identificador | ESP-MRC-001 |
-| Versão | 0.17 |
+| Versão | 0.18 |
 | Status | Em revisão (aguarda o gate G1 do QA) |
 | Serviço / Bounded context | `mercado-service` (microsserviço 5 do Portal B2B Distribuído): Mercado / Matching Engine. Porta `8105`, rotas `/api/v1/mercado`, schema PostgreSQL `mercado`, role `svc_mercado` |
 | Autores (PO / Dev / QA) | PO e Dev: Brunno Alexcson (grupo Mercado, Negociação/Leilão e Pedidos). QA: Grupo de Teste e Qualidade (revisão no gate G1) |
@@ -86,9 +86,10 @@ Passos do fluxo principal: (1) o Fornecimento publica as ofertas; (2) o comprado
 | Agora | Valor de `clock.now()` (porta `Clock`). O serviço nunca lê o relógio do sistema diretamente. Depois de cada bloqueio (`bloquear_produto`, `bloquear_id_demanda` e a leitura da chave de idempotência, que bloqueia a chave), `agora` é lido de novo, e as verificações de prazo e os instantes gravados a partir daí usam esse valor (DG-69). |
 | Instante | Data e hora em UTC, ISO-8601 com milissegundos e sufixo `Z` na saída (ex.: `"2026-11-20T12:00:00.000Z"`). Na entrada, aceita qualquer ISO-8601 **com** fuso e converte para UTC; sem fuso é inválido. |
 | Valor monetário | Reais (BRL). Na API e nos eventos: número JSON (nunca string), com no máximo 2 casas decimais e no máximo `99999999999999.99`. Na saída, sempre com exatamente 2 casas. No código, `decimal.Decimal`; `float` é proibido. No banco, `NUMERIC(18,4)`. |
-| Quantidade | Número JSON com no máximo 2 casas decimais e no máximo `9999999999.99` (o que cabe em `NUMERIC(12,2)`), na unidade do produto; vale também para a soma das quantidades de um lote (RN-21). Os totais do balanço e o `excessoDemanda` não têm esse limite (DG-64). Saída com exatamente 2 casas. `Decimal` no código, `NUMERIC(12,2)` no banco. |
+| Quantidade | Número JSON inteiro, na unidade do produto, até `2147483647`, o máximo do `INT` das colunas de quantidade do `public` do BDSD (`fornecimento`, `demanda` e `pedido`, DG-71); vale também para a soma das quantidades de um lote (RN-21). Zeros depois do ponto são aceitos (`60.00` vale 60); parte fracionária (`60.5`), texto ou booleano são inválidos. Os totais do balanço e o `excessoDemanda` não têm esse limite (DG-64). Saída como inteiro JSON (`60`). `Decimal` no código; o banco atual guarda em `NUMERIC(12,2)`, sempre com valor inteiro. |
 | Participação | Número JSON entre 0 e 1 com exatamente 4 casas na saída. `Decimal` no código, `NUMERIC(6,4)` no banco. |
-| Empresa | Valor do claim `tenant_id` do token. É a identidade usada em `compradorId` e `fornecedorId`. |
+| Empresa | Valor do claim `tenant_id` do token, um UUID (o `id` de `public.empresa`, DG-71). É a identidade usada em `compradorId` e `fornecedorId`. |
+| IDs de negócio | `produtoId`, `fornecimentoId`, `fornecedorId`, `compradorId`, `demandaId`, `ocorrenciaId`, `demandaOrigemId`, `negociacaoId` e `sugestaoId`: UUID no formato `8-4-4-4-12`, como as chaves do `public` do BDSD (DG-71). Na entrada valem maiúsculas e minúsculas; o serviço compara, grava e publica em minúsculas. |
 | Escopo | Valor do claim `active_scope`: `BUYER` (comprador) ou `SUPPLIER` (fornecedor) nas rotas de negócio. |
 | Produto | Registro da cópia local de produtos (`produtoId`, `nome`, `unidade`). A unidade é atributo do produto: ofertas e demandas do mesmo produto usam a mesma unidade. |
 | Oferta | Fornecimento de um fornecedor para um produto, com `preco` por unidade e `quantidadeDisponivel`, mantido a partir dos eventos do Fornecimento. |
@@ -294,7 +295,7 @@ Comportamento dos adaptadores reais (não usados pela suíte de aceitação em m
 #### Produto (tabela `mercado.produto`, chave `produtoId`)
 | Atributo | Tipo | Obrigatório | Restrições / origem |
 |---|---|---|---|
-| produtoId | string | Sim | Do evento; 1 a 64 caracteres (DG-55). |
+| produtoId | string | Sim | Do evento; UUID (DG-71). |
 | nome | string | Sim | Do evento; não vazio. |
 | unidade | enum | Sim | `KG`, `TON`, `UN`, `CX`, `L`; do evento. |
 | atualizadoEm | instante | Sim | `cadastradoEm` ou `atualizadoEm` do evento aplicado (RN-02). |
@@ -302,8 +303,8 @@ Comportamento dos adaptadores reais (não usados pela suíte de aceitação em m
 #### Oferta (tabela `mercado.oferta`, chave `fornecimentoId`)
 | Atributo | Tipo | Obrigatório | Restrições / origem |
 |---|---|---|---|
-| fornecimentoId | string | Sim | Do evento; 1 a 64 caracteres (DG-55). |
-| fornecedorId | string | Sim | Do evento; 1 a 64 caracteres (DG-55). |
+| fornecimentoId | string | Sim | Do evento; UUID (DG-71). |
+| fornecedorId | string | Sim | Do evento; UUID (DG-71). |
 | produtoId | string | Sim | Do evento. |
 | unidade | enum | Sim | Do evento; igual à do produto (RN-03). |
 | preco | valor monetário | Sim | ≥ 0; do evento. |
@@ -316,9 +317,9 @@ Comportamento dos adaptadores reais (não usados pela suíte de aceitação em m
 #### Demanda (tabela `mercado.demanda`, chave `demandaId`)
 | Atributo | Tipo | Obrigatório | Restrições / origem |
 |---|---|---|---|
-| demandaId | string | Sim | `demandaId` da demanda única ou `ocorrenciaId` da ocorrência; 1 a 64 caracteres (DG-55). |
+| demandaId | string | Sim | `demandaId` da demanda única ou `ocorrenciaId` da ocorrência; UUID (DG-71). |
 | demandaOrigemId | string ou `null` | Sim | `null` na única; `demandaId` do evento na ocorrência. |
-| compradorId | string | Sim | Do evento; 1 a 64 caracteres (DG-55). |
+| compradorId | string | Sim | Do evento; UUID (DG-71). |
 | produtoId | string | Sim | Do evento. |
 | unidade | enum | Sim | Do evento. |
 | quantidade | quantidade | Sim | > 0; do evento. |
@@ -430,7 +431,7 @@ Rotas públicas (sem token): `/health`, `/health/ready`, `/metrics`, `/docs`, `/
 Validação do token, nesta ordem (decodificar sempre com `algorithms=["RS256"]` e `options={"verify_exp": False}`, comparando a expiração com `clock.now()`):
 
 1. Cabeçalho ausente, vazio ou sem `Bearer ` seguido de texto; token malformado; cabeçalho do token sem `kid` ou com `alg` diferente de `"RS256"`; `chaves_publicas.obter(kid)` devolvendo `None`; assinatura inválida; `iss` diferente de `emissor`; `aud` que não contém `audiencia` (texto ou lista); `sub` ausente ou vazio; `exp` ausente, não inteiro ou `exp <= int(agora.timestamp())` → `401 TOKEN_INVALIDO`, com o cabeçalho `WWW-Authenticate: Bearer`. Se `chaves_publicas.obter` lançar exceção → `503 DEPENDENCIA_INDISPONIVEL`.
-2. `view_mode` diferente de `"SINGLE"`, `tenant_id` ausente, nulo ou vazio, ou `active_scope` ausente ou nulo → `403 CONTEXTO_NAO_SELECIONADO`.
+2. `view_mode` diferente de `"SINGLE"`, `tenant_id` ausente, nulo ou que não é UUID (DG-71), ou `active_scope` ausente ou nulo → `403 CONTEXTO_NAO_SELECIONADO`.
 3. Escopo não permitido na rota (tabela do §7.2): `CARRIER` e `TENANT_ADMIN` em qualquer rota de negócio, e o escopo errado para a operação → `403 ACESSO_NEGADO`.
 
 Claims ignorados na v1: `platform_role`, `roles`, `permissions`, `group_id`, `allowed_tenants`, `act`, `fid`, `jti`, `client_id` e `token_use`. Um token com `platform_role = "PLATFORM_ADMIN"` não tem nenhum poder adicional.
@@ -441,7 +442,7 @@ Claims ignorados na v1: `platform_role`, `roles`, `permissions`, `group_id`, `al
 
 ### 7.2 API REST
 
-Todas as respostas de negócio são JSON com nomes de campo em camelCase. O FastAPI não pode validar o corpo antes dos passos 2 a 4 da ordem de verificação do §10: o corpo é lido com `await request.body()` e validado pelo próprio serviço. `negociacaoId` e `sugestaoId` na URL são UUID; `produtoId`, `demandaId` e `fornecimentoId` na URL ou no corpo são texto de 1 a 64 caracteres de `[A-Za-z0-9._-]`; outro formato → `422 VALIDACAO_INVALIDA`. Corpos com campos fora do contrato, campos ausentes, tipos errados (inclusive número enviado como string ou booleano), quantidade ≤ 0, acima de `9999999999.99` ou com mais de 2 casas, ou JSON malformado → `422 VALIDACAO_INVALIDA`. Listagens: `page` inteiro de 1 a 999999999, com até 9 dígitos (padrão 1) e `size` inteiro de 1 a 100 (padrão 10); fora disso → `422 VALIDACAO_INVALIDA`; resposta `{"items": [...], "page": P, "size": S, "total": T}`, com `items: []` numa página vazia.
+Todas as respostas de negócio são JSON com nomes de campo em camelCase. O FastAPI não pode validar o corpo antes dos passos 2 a 4 da ordem de verificação do §10: o corpo é lido com `await request.body()` e validado pelo próprio serviço. `negociacaoId`, `sugestaoId`, `produtoId`, `demandaId` e `fornecimentoId` na URL, na query ou no corpo são UUID (DG-71); outro formato → `422 VALIDACAO_INVALIDA`. Corpos com campos fora do contrato, campos ausentes, tipos errados (inclusive número enviado como string ou booleano), quantidade que não é inteira, ≤ 0 ou acima de `2147483647` (DG-71), ou JSON malformado → `422 VALIDACAO_INVALIDA`. Listagens: `page` inteiro de 1 a 999999999, com até 9 dígitos (padrão 1) e `size` inteiro de 1 a 100 (padrão 10); fora disso → `422 VALIDACAO_INVALIDA`; resposta `{"items": [...], "page": P, "size": S, "total": T}`, com `items: []` numa página vazia.
 
 | ID | Método | Rota | Escopos | Sucesso | Erros possíveis (na ordem de verificação) |
 |---|---|---|---|---|---|
@@ -469,17 +470,17 @@ Sem corpo. `produtoId` conhecido = presente na cópia de produtos ou referenciad
 {
   "produtoId": "35000000-0000-4000-8000-000000000001",
   "unidade": "TON",
-  "ofertaTotal": 100.00,
-  "demandaTotal": 130.00,
+  "ofertaTotal": 100,
+  "demandaTotal": 130,
   "situacao": "DEMANDA_EXCEDENTE",
   "situacaoDesde": "2026-11-20T11:57:00.000Z",
-  "excessoDemanda": 30.00,
+  "excessoDemanda": 30,
   "sugestaoId": "33000000-0000-4000-8000-000000000001",
   "agora": "2026-11-20T12:00:00.000Z"
 }
 ```
 
-`unidade` é `null` se o produto não estiver na cópia de produtos. `situacaoDesde` é `null` se o balanço do produto nunca foi recalculado (produto só com `produto_cadastrado`). `excessoDemanda` é `0.00` fora de `DEMANDA_EXCEDENTE`. `sugestaoId` é o da sugestão ativa do produto, ou `null`.
+`unidade` é `null` se o produto não estiver na cópia de produtos. `situacaoDesde` é `null` se o balanço do produto nunca foi recalculado (produto só com `produto_cadastrado`). `excessoDemanda` é `0` fora de `DEMANDA_EXCEDENTE`. `sugestaoId` é o da sugestão ativa do produto, ou `null`.
 
 #### API-05 — Vitrine de ofertas
 
@@ -492,7 +493,7 @@ Query opcional: `demandaId` (só com escopo `BUYER`; com `SUPPLIER` → `422 VAL
       "fornecimentoId": "34000000-0000-4000-8000-000000000002",
       "fornecedorId": "30000000-0000-4000-8000-000000000003",
       "preco": 7.50,
-      "quantidadeDisponivel": 40.00,
+      "quantidadeDisponivel": 40,
       "origem": {"cidade": "Jataí", "uf": "GO"},
       "apta": true
     },
@@ -500,7 +501,7 @@ Query opcional: `demandaId` (só com escopo `BUYER`; com `SUPPLIER` → `422 VAL
       "fornecimentoId": "34000000-0000-4000-8000-000000000001",
       "fornecedorId": "30000000-0000-4000-8000-000000000002",
       "preco": 8.00,
-      "quantidadeDisponivel": 60.00,
+      "quantidadeDisponivel": 60,
       "origem": {"cidade": "Rio Verde", "uf": "GO"},
       "apta": true
     }
@@ -521,10 +522,10 @@ Visível só ao comprador dono (RN-13). Resposta 200 (DEM-A depois da CA-26):
   "demandaOrigemId": null,
   "produtoId": "35000000-0000-4000-8000-000000000001",
   "unidade": "TON",
-  "quantidade": 50.00,
-  "saldo": 50.00,
-  "emNegociacao": 30.00,
-  "saldoNegociavel": 20.00,
+  "quantidade": 50,
+  "saldo": 50,
+  "emNegociacao": 30,
+  "saldoNegociavel": 20,
   "precoMaximo": 9.00,
   "destino": {"cidade": "Anápolis", "uf": "GO"},
   "prazoDesejado": "2026-11-30T23:59:59.000Z",
@@ -543,7 +544,7 @@ Requisição: `demandaId`, `fornecimentoId` e `quantidade` obrigatórios; `compr
 {
   "demandaId": "36000000-0000-4000-8000-000000000001",
   "fornecimentoId": "34000000-0000-4000-8000-000000000002",
-  "quantidade": 30.00
+  "quantidade": 30
 }
 ```
 
@@ -565,7 +566,7 @@ API-09, detalhe de um leilão (cenário L, visto por COMP-B em `2026-11-20T13:00
   "demandaId": null,
   "compradorId": null,
   "compraImediata": false,
-  "quantidadeTotal": 100.00,
+  "quantidadeTotal": 100,
   "valorReferencia": 780.00,
   "precoInicial": 780.00,
   "incrementoMinimo": 7.80,
@@ -576,7 +577,7 @@ API-09, detalhe de um leilão (cenário L, visto por COMP-B em `2026-11-20T13:00
     {
       "fornecimentoId": "34000000-0000-4000-8000-000000000001",
       "fornecedorId": "30000000-0000-4000-8000-000000000002",
-      "quantidade": 60.00,
+      "quantidade": 60,
       "precoUnitario": 8.00,
       "valorItem": 480.00,
       "participacao": 0.6154,
@@ -585,7 +586,7 @@ API-09, detalhe de um leilão (cenário L, visto por COMP-B em `2026-11-20T13:00
     {
       "fornecimentoId": "34000000-0000-4000-8000-000000000002",
       "fornecedorId": "30000000-0000-4000-8000-000000000003",
-      "quantidade": 40.00,
+      "quantidade": 40,
       "precoUnitario": 7.50,
       "valorItem": 300.00,
       "participacao": 0.3846,
@@ -611,8 +612,8 @@ Lista as sugestões visíveis à empresa do token (RN-16), em ordem de `abertaEm
   "produtoId": "35000000-0000-4000-8000-000000000001",
   "unidade": "TON",
   "situacao": "EM_FORMACAO",
-  "excessoDemanda": 90.00,
-  "quantidadeNoLote": 60.00,
+  "excessoDemanda": 90,
+  "quantidadeNoLote": 60,
   "fornecedoresNoLote": 1,
   "janelaEncerraEm": "2026-11-20T13:00:00.000Z",
   "duracaoLeilaoHoras": 24,
@@ -631,11 +632,11 @@ API-11, requisição: `fornecimentoId` e `quantidade` obrigatórios; `duracaoLei
 ```json
 {
   "fornecimentoId": "34000000-0000-4000-8000-000000000001",
-  "quantidade": 60.00
+  "quantidade": 60
 }
 ```
 
-API-12, requisição: `{"quantidade": 50.00}`. Respostas da API-11 (201) e da API-12 (200): a projeção da sugestão da API-10, vista pela empresa do token, depois da mudança. Se o aceite fechou o lote (RN-21), a resposta traz `situacao = "CONVERTIDA"` e o `negociacaoId` do leilão. API-13 responde 204 sem corpo.
+API-12, requisição: `{"quantidade": 50}`. Respostas da API-11 (201) e da API-12 (200): a projeção da sugestão da API-10, vista pela empresa do token, depois da mudança. Se o aceite fechou o lote (RN-21), a resposta traz `situacao = "CONVERTIDA"` e o `negociacaoId` do leilão. API-13 responde 204 sem corpo.
 
 ### 7.3 Eventos consumidos
 
@@ -653,7 +654,7 @@ Envelope (kit, `CONTRACTS.md`): `eventId`, `eventType` (igual ao tópico), `even
 | `demanda_cancelada` | `demanda-service` | `demandaId` | RF-04 | `mercado.dlt` (RN-32) |
 | `negociacao_fechada` | `negociacao-service` | `negociacaoId` | RF-11 | `mercado.dlt` (RN-32) |
 
-Validação comum (falha → inválida): mensagem não é objeto; falta algum dos oito campos do envelope ou há campo além deles; `eventId` não é string não vazia; `eventType` diferente do tópico; `eventVersion` diferente de `"1.0"`; `source` diferente do produtor da tabela; `correlationId` fora de 1–128 caracteres de `[A-Za-z0-9._-]`; `timestamp` não é instante com fuso; `payload` não é objeto; campo obrigatório do payload ausente, com tipo errado ou fora do domínio do schema; string obrigatória vazia ou só com espaços; quantidade ou valor com mais de 2 casas; quantidade acima de `9999999999.99` ou valor acima de `99999999999999.99`. Validação de unidade na RN-03. `produtoId`, `fornecimentoId`, `fornecedorId`, `compradorId`, `demandaId` e `ocorrenciaId` são texto de 1 a 64 caracteres; maior → inválida (DG-55). Campos adicionais do Fornecimento, como `grupoId` no `fornecimento_criado`, são aceitos e ignorados (DG-54). Três regras desta lista não estão nos schemas e são aplicadas pelo código além deles: string obrigatória só com espaços, mais de 2 casas decimais, os limites do §4 e unidade (RN-03).
+Validação comum (falha → inválida): mensagem não é objeto; falta algum dos oito campos do envelope ou há campo além deles; `eventId` não é string não vazia; `eventType` diferente do tópico; `eventVersion` diferente de `"1.0"`; `source` diferente do produtor da tabela; `correlationId` fora de 1–128 caracteres de `[A-Za-z0-9._-]`; `timestamp` não é instante com fuso; `payload` não é objeto; campo obrigatório do payload ausente, com tipo errado ou fora do domínio do schema; string obrigatória vazia ou só com espaços; valor com mais de 2 casas; quantidade que não é inteira; quantidade acima de `2147483647` ou valor acima de `99999999999999.99`. Validação de unidade na RN-03. `produtoId`, `fornecimentoId`, `fornecedorId`, `compradorId`, `demandaId` e `ocorrenciaId` são UUID, também quando opcionais (`produtoId` e `fornecedorId` do `estoque_atualizado`; `compradorId` e `demandaId` do `negociacao_fechada`); outro formato → inválida (DG-71). Campos adicionais do Fornecimento, como `grupoId` no `fornecimento_criado`, são aceitos e ignorados (DG-54). Estas regras não estão nos schemas e são aplicadas pelo código além deles: string obrigatória só com espaços, valor com mais de 2 casas decimais e unidade (RN-03). Nos schemas, os IDs têm `format: uuid`, que nem todo validador confere; o código confere sempre.
 
 `produto_cadastrado`. Obrigatórios: `produtoId`, `nome`, `unidade`, `cadastradoEm`. `produto_atualizado`: os mesmos, com `atualizadoEm` no lugar de `cadastradoEm`.
 
@@ -699,7 +700,7 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
     "preco": 8.00,
-    "quantidadeDisponivel": 60.00,
+    "quantidadeDisponivel": 60,
     "origem": {
       "cidade": "Rio Verde",
       "uf": "GO"
@@ -729,9 +730,9 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "fornecedorId": "30000000-0000-4000-8000-000000000002",
     "operacao": "RESERVA",
-    "quantidadeMovimentada": 30.00,
-    "quantidadeDisponivel": 30.00,
-    "quantidadeReservada": 30.00,
+    "quantidadeMovimentada": 30,
+    "quantidadeDisponivel": 30,
+    "quantidadeReservada": 0,
     "pedidoId": "32000000-0000-4000-8000-000000000001",
     "atualizadoEm": "2026-11-20T12:20:00.000Z"
   }
@@ -754,7 +755,7 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
     "compradorId": "30000000-0000-4000-8000-000000000001",
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidade": 50.00,
+    "quantidade": 50,
     "precoMaximo": 9.00,
     "destino": {
       "cidade": "Anápolis",
@@ -789,7 +790,7 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
     "compradorId": "30000000-0000-4000-8000-000000000001",
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidade": 10.00,
+    "quantidade": 10,
     "precoMaximo": null,
     "destino": {
       "cidade": "Anápolis",
@@ -849,7 +850,7 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
         "fornecimentoId": "34000000-0000-4000-8000-000000000001",
         "fornecedorId": "30000000-0000-4000-8000-000000000002",
         "pedidoId": "32000000-0000-4000-8000-000000000011",
-        "quantidade": 60.00,
+        "quantidade": 60,
         "valorUnitario": 9.23,
         "valorTotal": 553.86
       },
@@ -857,7 +858,7 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "30000000-0000-4000-8000-000000000003",
         "pedidoId": "32000000-0000-4000-8000-000000000012",
-        "quantidade": 40.00,
+        "quantidade": 40,
         "valorUnitario": 8.65,
         "valorTotal": 346.14
       }
@@ -881,7 +882,7 @@ Envelope comum a todas as mensagens publicadas:
 | aggregateId | `negociacaoId` (na DLT, ver abaixo) |
 | payload | objeto específico do tópico |
 
-A chave Kafka (`key` de `publish`) é sempre igual ao `aggregateId`. Nos eventos publicados, os IDs de negócio têm de 1 a 64 caracteres (DG-55) e nunca são só espaços (`pattern` `\S` nos schemas), como exige a Negociação ao consumir.
+A chave Kafka (`key` de `publish`) é sempre igual ao `aggregateId`. Nos eventos publicados, os IDs de negócio são UUID em minúsculas e as quantidades são inteiros JSON (DG-71).
 
 | Tópico | Quando | Chave de partição | Payload | Consumidor |
 |---|---|---|---|---|
@@ -910,14 +911,14 @@ Exemplos (iguais a `docs/mercado/contratos/<topico>.exemplo.json`):
     "compraImediata": false,
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidadeTotal": 30.00,
+    "quantidadeTotal": 30,
     "valorReferencia": 225.00,
     "demandas": [
       {
         "demandaId": "36000000-0000-4000-8000-000000000001",
         "demandaOrigemId": null,
         "compradorId": "30000000-0000-4000-8000-000000000001",
-        "quantidade": 30.00,
+        "quantidade": 30,
         "precoMaximo": 9.00,
         "destino": {
           "cidade": "Anápolis",
@@ -930,7 +931,7 @@ Exemplos (iguais a `docs/mercado/contratos/<topico>.exemplo.json`):
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "30000000-0000-4000-8000-000000000003",
-        "quantidade": 30.00,
+        "quantidade": 30,
         "precoUnitario": 7.50,
         "valorItem": 225.00,
         "participacao": 1.0000,
@@ -962,14 +963,14 @@ Exemplos (iguais a `docs/mercado/contratos/<topico>.exemplo.json`):
     "compraImediata": false,
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidadeTotal": 100.00,
+    "quantidadeTotal": 100,
     "valorReferencia": 780.00,
     "demandas": [],
     "ofertas": [
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000001",
         "fornecedorId": "30000000-0000-4000-8000-000000000002",
-        "quantidade": 60.00,
+        "quantidade": 60,
         "precoUnitario": 8.00,
         "valorItem": 480.00,
         "participacao": 0.6154,
@@ -981,7 +982,7 @@ Exemplos (iguais a `docs/mercado/contratos/<topico>.exemplo.json`):
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "30000000-0000-4000-8000-000000000003",
-        "quantidade": 40.00,
+        "quantidade": 40,
         "precoUnitario": 7.50,
         "valorItem": 300.00,
         "participacao": 0.3846,
@@ -1012,7 +1013,7 @@ Exemplos (iguais a `docs/mercado/contratos/<topico>.exemplo.json`):
     "sugestaoId": "33000000-0000-4000-8000-000000000001",
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidadeTotal": 100.00,
+    "quantidadeTotal": 100,
     "precoInicial": 780.00,
     "incrementoMinimo": 7.80,
     "incrementoMinimoPercentual": 1.00,
@@ -1020,7 +1021,7 @@ Exemplos (iguais a `docs/mercado/contratos/<topico>.exemplo.json`):
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000001",
         "fornecedorId": "30000000-0000-4000-8000-000000000002",
-        "quantidade": 60.00,
+        "quantidade": 60,
         "precoUnitario": 8.00,
         "valorItem": 480.00,
         "participacao": 0.6154,
@@ -1032,7 +1033,7 @@ Exemplos (iguais a `docs/mercado/contratos/<topico>.exemplo.json`):
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "30000000-0000-4000-8000-000000000003",
-        "quantidade": 40.00,
+        "quantidade": 40,
         "precoUnitario": 7.50,
         "valorItem": 300.00,
         "participacao": 0.3846,
@@ -1088,11 +1089,11 @@ Empresas (`tenant_id`): COMP-A `30000000-0000-4000-8000-000000000001`, FORN-X `3
 
 Produtos: P `35000000-0000-4000-8000-000000000001` ("Milho em grão", `TON`); Q `35000000-0000-4000-8000-000000000002` ("Soja", `TON`).
 
-Ofertas (por `fornecimento_criado`): OF-X `34000000-0000-4000-8000-000000000001` (FORN-X, P, 8.00, 60.00, Rio Verde/GO, 11:40); OF-Y `34000000-0000-4000-8000-000000000002` (FORN-Y, P, 7.50, 40.00, Jataí/GO, 11:45); OF-Q `34000000-0000-4000-8000-000000000003` (FORN-Z, Q, 10.00, 10.00); OF-W `34000000-0000-4000-8000-000000000004` (FORN-Z, P, 8.20, 200.00, Goiânia/GO), publicada só quando o cenário disser.
+Ofertas (por `fornecimento_criado`): OF-X `34000000-0000-4000-8000-000000000001` (FORN-X, P, 8.00, 60, Rio Verde/GO, 11:40); OF-Y `34000000-0000-4000-8000-000000000002` (FORN-Y, P, 7.50, 40, Jataí/GO, 11:45); OF-Q `34000000-0000-4000-8000-000000000003` (FORN-Z, Q, 10.00, 10); OF-W `34000000-0000-4000-8000-000000000004` (FORN-Z, P, 8.20, 200, Goiânia/GO), publicada só quando o cenário disser.
 
-Demandas (por `demanda_criada`, `tipo = "UNICA"`): DEM-A `36000000-0000-4000-8000-000000000001` (COMP-A, P, 50.00, máximo 9.00, Anápolis/GO, prazo `2026-11-30T23:59:59.000Z`, 11:55); DEM-B `36000000-0000-4000-8000-000000000002` (COMP-B, P, 80.00, sem máximo, Goiânia/GO, sem prazo, 11:57); DEM-X `36000000-0000-4000-8000-000000000009` (compradora FORN-X, P, 5.00, sem máximo, Rio Verde/GO), só quando o cenário disser.
+Demandas (por `demanda_criada`, `tipo = "UNICA"`): DEM-A `36000000-0000-4000-8000-000000000001` (COMP-A, P, 50, máximo 9.00, Anápolis/GO, prazo `2026-11-30T23:59:59.000Z`, 11:55); DEM-B `36000000-0000-4000-8000-000000000002` (COMP-B, P, 80, sem máximo, Goiânia/GO, sem prazo, 11:57); DEM-X `36000000-0000-4000-8000-000000000009` (compradora FORN-X, P, 5, sem máximo, Rio Verde/GO), só quando o cenário disser.
 
-Cenários base: **S** (oferta suficiente) = P, Q, OF-X, OF-Y, OF-Q e DEM-A (oferta de P 100.00, demanda de P 50.00). **E** (demanda excedente) = S + DEM-B (oferta 100.00, demanda 130.00, sugestão S1 `ABERTA` desde 11:57). **L** (leilão) = E + aceite de FORN-X com OF-X 60.00 às 12:00 + aceite de FORN-Y com OF-Y 40.00 às 12:10, o que fecha o lote L1 em T1 = 12:10 (RN-21).
+Cenários base: **S** (oferta suficiente) = P, Q, OF-X, OF-Y, OF-Q e DEM-A (oferta de P 100, demanda de P 50). **E** (demanda excedente) = S + DEM-B (oferta 100, demanda 130, sugestão S1 `ABERTA` desde 11:57). **L** (leilão) = E + aceite de FORN-X com OF-X 60 às 12:00 + aceite de FORN-Y com OF-Y 40 às 12:10, o que fecha o lote L1 em T1 = 12:10 (RN-21).
 
 Eventos consumidos nos cenários usam o envelope do §7.3 com `eventId` distintos; todo `negociacao_fechada` traz o `tipo` da negociação (`VENDA_DIRETA` ou `LEILAO`) e `produtoId` P. Onde o critério diz "publica", o dublê do `EventBus` registra a chamada a `publish`; onde diz "na DLT", registra uma publicação em `mercado.dlt`.
 
@@ -1107,27 +1108,27 @@ Eventos consumidos nos cenários usam o envelope do §7.3 com `eventId` distinto
 # CA-01
 Cenário: Oferta nova aparece na vitrine
   Dado o produto P sem ofertas
-  Quando o handler recebe fornecimento_criado de OF-X com preco 8.00 e quantidadeDisponivel 60.00
-  Então GET /api/v1/mercado/produtos/P/ofertas com TK-COMP-A retorna 200 com 1 item: OF-X, preco 8.00, quantidadeDisponivel 60.00, apta null
+  Quando o handler recebe fornecimento_criado de OF-X com preco 8.00 e quantidadeDisponivel 60
+  Então GET /api/v1/mercado/produtos/P/ofertas com TK-COMP-A retorna 200 com 1 item: OF-X, preco 8.00, quantidadeDisponivel 60, apta null
 
 # CA-02
 Cenário: Evento de estoque mais antigo que o gravado é ignorado
   Dado OF-X gravada com dadosAtualizadosEm e estoqueAtualizadoEm 2026-11-20T11:40:00.000Z
-  Quando o handler recebe estoque_atualizado de OF-X com quantidadeDisponivel 30.00 e atualizadoEm 2026-11-20T12:20:00.000Z
-  E depois estoque_atualizado de OF-X com quantidadeDisponivel 50.00 e atualizadoEm 2026-11-20T12:10:00.000Z
-  Então a vitrine mostra OF-X com quantidadeDisponivel 30.00
+  Quando o handler recebe estoque_atualizado de OF-X com quantidadeDisponivel 30 e atualizadoEm 2026-11-20T12:20:00.000Z
+  E depois estoque_atualizado de OF-X com quantidadeDisponivel 50 e atualizadoEm 2026-11-20T12:10:00.000Z
+  Então a vitrine mostra OF-X com quantidadeDisponivel 30
   E as duas mensagens ficam registradas como processadas, sem publicação na DLT
-  Quando depois o handler recebe fornecimento_atualizado de OF-X com preco 8.50, quantidadeDisponivel 50.00 e atualizadoEm 2026-11-20T12:10:00.000Z
-  Então a vitrine mostra OF-X com preco 8.50 e quantidadeDisponivel 30.00
+  Quando depois o handler recebe fornecimento_atualizado de OF-X com preco 8.50, quantidadeDisponivel 50 e atualizadoEm 2026-11-20T12:10:00.000Z
+  Então a vitrine mostra OF-X com preco 8.50 e quantidadeDisponivel 30
 
 # CA-03
 Cenário: Alteração de preço e oferta zerada
   Dado o cenário S
-  Quando o handler recebe fornecimento_atualizado de OF-X com preco 8.50, quantidadeDisponivel 60.00 e atualizadoEm 2026-11-20T12:01:00.000Z
+  Quando o handler recebe fornecimento_atualizado de OF-X com preco 8.50, quantidadeDisponivel 60 e atualizadoEm 2026-11-20T12:01:00.000Z
   Então a vitrine mostra OF-X com preco 8.50
   Quando o handler recebe fornecimento_atualizado de OF-X com preco 0.00 e atualizadoEm 2026-11-20T12:02:00.000Z
   Então a vitrine não lista OF-X
-  E GET /api/v1/mercado/produtos/P/balanco retorna ofertaTotal 40.00
+  E GET /api/v1/mercado/produtos/P/balanco retorna ofertaTotal 40
 
 # CA-04
 Cenário: Oferta com unidade diferente da do produto vai para a DLT
@@ -1139,7 +1140,7 @@ Cenário: Oferta com unidade diferente da do produto vai para a DLT
 # CA-05
 Cenário: Estoque de oferta desconhecida é ignorado
   Dado nenhuma oferta 34000000-0000-4000-8000-000000000099
-  Quando o handler recebe estoque_atualizado dessa oferta com quantidadeDisponivel 10.00
+  Quando o handler recebe estoque_atualizado dessa oferta com quantidadeDisponivel 10
   Então nenhuma oferta é criada, a mensagem fica registrada como processada e nada é publicado
 ```
 
@@ -1155,7 +1156,7 @@ Cenário: Estoque de oferta desconhecida é ignorado
 Cenário: Produto cadastrado define a unidade do balanço
   Dado nenhum produto na cópia local
   Quando o handler recebe produto_cadastrado de P com nome "Milho em grão" e unidade "TON"
-  Então GET /api/v1/mercado/produtos/P/balanco com TK-FORN-X retorna 200 com unidade "TON", ofertaTotal 0.00, demandaTotal 0.00 e situacao "SEM_DEMANDA"
+  Então GET /api/v1/mercado/produtos/P/balanco com TK-FORN-X retorna 200 com unidade "TON", ofertaTotal 0, demandaTotal 0 e situacao "SEM_DEMANDA"
 
 # CA-07
 Cenário: Produto sem nome vai para a DLT
@@ -1176,23 +1177,23 @@ Cenário: Produto sem nome vai para a DLT
 Cenário: Demanda única aguardando oferta
   Dado o produto P sem ofertas
   Quando o handler recebe demanda_criada de DEM-A
-  Então GET /api/v1/mercado/demandas/DEM-A com TK-COMP-A retorna 200 com situacao "AGUARDANDO", saldo 50.00, emNegociacao 0.00 e saldoNegociavel 50.00
-  E o balanço de P retorna demandaTotal 50.00 e situacao "SEM_OFERTA"
+  Então GET /api/v1/mercado/demandas/DEM-A com TK-COMP-A retorna 200 com situacao "AGUARDANDO", saldo 50, emNegociacao 0 e saldoNegociavel 50
+  E o balanço de P retorna demandaTotal 50 e situacao "SEM_OFERTA"
   E nenhuma sugestão de leilão é criada
 
 # CA-09
 Cenário: Modelo recorrente não entra no balanço
   Dado o cenário S
-  Quando o handler recebe demanda_criada 36000000-0000-4000-8000-000000000003 de COMP-A, produto P, quantidade 10.00, tipo "RECORRENTE"
-  Então o balanço de P continua com demandaTotal 50.00
+  Quando o handler recebe demanda_criada 36000000-0000-4000-8000-000000000003 de COMP-A, produto P, quantidade 10, tipo "RECORRENTE"
+  Então o balanço de P continua com demandaTotal 50
   E GET /api/v1/mercado/demandas/36000000-0000-4000-8000-000000000003 com TK-COMP-A retorna 404 com codigo "DEMANDA_NAO_ENCONTRADA"
 
 # CA-10
 Cenário: Ocorrência de demanda recorrente entra no balanço
   Dado o cenário S
-  Quando o handler recebe demanda_recorrente_gerada com demandaId 36000000-0000-4000-8000-000000000003, ocorrenciaId 36000000-0000-4000-8000-000000000031 e quantidade 10.00
+  Quando o handler recebe demanda_recorrente_gerada com demandaId 36000000-0000-4000-8000-000000000003, ocorrenciaId 36000000-0000-4000-8000-000000000031 e quantidade 10
   Então GET /api/v1/mercado/demandas/36000000-0000-4000-8000-000000000031 com TK-COMP-A retorna 200 com demandaOrigemId "36000000-0000-4000-8000-000000000003" e situacao "AGUARDANDO"
-  E o balanço de P retorna demandaTotal 60.00
+  E o balanço de P retorna demandaTotal 60
 
 # CA-11
 Cenário: Demanda sem destino vai para a DLT
@@ -1214,10 +1215,10 @@ Cenário: Demanda aguardando é cancelada
   Dado o cenário E
   Quando o handler recebe demanda_cancelada de DEM-B com compradorId COMP-B às 12:30
   Então GET /api/v1/mercado/demandas/DEM-B com TK-COMP-B retorna situacao "CANCELADA" e encerradaEm "2026-11-20T12:30:00.000Z"
-  E o balanço de P retorna demandaTotal 50.00 e situacao "OFERTA_SUFICIENTE"
+  E o balanço de P retorna demandaTotal 50 e situacao "OFERTA_SUFICIENTE"
   Quando o handler recebe demanda_cancelada da demanda desconhecida 36000000-0000-4000-8000-000000000009 com compradorId COMP-B
-  E depois demanda_criada UNICA de 36000000-0000-4000-8000-000000000009 de COMP-B, produto P e quantidade 10.00
-  Então GET /api/v1/mercado/demandas/36000000-0000-4000-8000-000000000009 com TK-COMP-B retorna situacao "CANCELADA" e o balanço de P continua com demandaTotal 50.00
+  E depois demanda_criada UNICA de 36000000-0000-4000-8000-000000000009 de COMP-B, produto P e quantidade 10
+  Então GET /api/v1/mercado/demandas/36000000-0000-4000-8000-000000000009 com TK-COMP-B retorna situacao "CANCELADA" e o balanço de P continua com demandaTotal 50
   E a sugestão S1 passa a "ENCERRADA"
 
 # CA-13
@@ -1253,13 +1254,13 @@ Cenário: Cancelamento repetido, de demanda desconhecida e de modelo recorrente 
 Cenário: Demanda maior que a oferta
   Dado o cenário E
   Quando GET /api/v1/mercado/produtos/P/balanco com TK-COMP-A
-  Então retorna 200 com ofertaTotal 100.00, demandaTotal 130.00, situacao "DEMANDA_EXCEDENTE", situacaoDesde "2026-11-20T11:57:00.000Z", excessoDemanda 30.00 e sugestaoId de S1
+  Então retorna 200 com ofertaTotal 100, demandaTotal 130, situacao "DEMANDA_EXCEDENTE", situacaoDesde "2026-11-20T11:57:00.000Z", excessoDemanda 30 e sugestaoId de S1
 
 # CA-16
 Cenário: Oferta cobre a demanda
   Dado o cenário S
   Quando GET /api/v1/mercado/produtos/P/balanco com TK-COMP-A
-  Então retorna 200 com ofertaTotal 100.00, demandaTotal 50.00, situacao "OFERTA_SUFICIENTE", excessoDemanda 0.00 e sugestaoId null
+  Então retorna 200 com ofertaTotal 100, demandaTotal 50, situacao "OFERTA_SUFICIENTE", excessoDemanda 0 e sugestaoId null
 
 # CA-17
 Cenário: Produto desconhecido e escopo sem acesso
@@ -1272,9 +1273,9 @@ Cenário: Produto desconhecido e escopo sem acesso
 Cenário: Excesso abaixo do limiar configurado não abre sugestão
   Dado ConfigMercado com excesso mínimo 50 e o cenário E
   Quando GET /api/v1/mercado/produtos/P/balanco com TK-COMP-A
-  Então retorna situacao "DEMANDA_EXCEDENTE", excessoDemanda 30.00 e sugestaoId null
-  Quando o handler recebe demanda_criada 36000000-0000-4000-8000-000000000005 de COMP-B para P com quantidade 21.00
-  Então o balanço retorna demandaTotal 151.00 e sugestaoId não nulo
+  Então retorna situacao "DEMANDA_EXCEDENTE", excessoDemanda 30 e sugestaoId null
+  Quando o handler recebe demanda_criada 36000000-0000-4000-8000-000000000005 de COMP-B para P com quantidade 21
+  Então o balanço retorna demandaTotal 151 e sugestaoId não nulo
 ```
 
 ### RF-06 — Manter a sugestão de leilão
@@ -1289,14 +1290,14 @@ Cenário: Excesso abaixo do limiar configurado não abre sugestão
 Cenário: Sugestão aparece só para fornecedores elegíveis
   Dado o cenário E
   Quando GET /api/v1/mercado/sugestoes-leilao com TK-FORN-X
-  Então retorna 200 com 1 item: situacao "ABERTA", excessoDemanda 30.00, quantidadeNoLote 0.00, fornecedoresNoLote 0, janelaEncerraEm null, duracaoLeilaoHoras 24 e minhaParticipacao null
+  Então retorna 200 com 1 item: situacao "ABERTA", excessoDemanda 30, quantidadeNoLote 0, fornecedoresNoLote 0, janelaEncerraEm null, duracaoLeilaoHoras 24 e minhaParticipacao null
   Quando GET /api/v1/mercado/sugestoes-leilao com TK-FORN-Z
   Então retorna 200 com items []
 
 # CA-20
 Cenário: Sugestão some assim que a oferta passa a cobrir a demanda
   Dado o cenário E, sem aceites
-  Quando às 12:30 o handler recebe fornecimento_criado de OF-W com quantidadeDisponivel 200.00
+  Quando às 12:30 o handler recebe fornecimento_criado de OF-W com quantidadeDisponivel 200
   Então S1 fica com situacao "ENCERRADA" e encerradaEm "2026-11-20T12:30:00.000Z"
   E GET /api/v1/mercado/sugestoes-leilao com TK-FORN-X retorna items []
   E o balanço de P retorna situacao "OFERTA_SUFICIENTE"
@@ -1357,51 +1358,51 @@ Cenário: Demanda visível só ao dono
 # CA-26
 Cenário: Comprador abre negociação direta com a oferta escolhida
   Dado o cenário S e agora 2026-11-20T12:05:00.000Z
-  Quando TK-COMP-A envia POST /api/v1/mercado/negociacoes com {"demandaId": DEM-A, "fornecimentoId": OF-Y, "quantidade": 30.00} e X-Correlation-Id "teste-mrc-05"
-  Então retorna 201 com modo "VENDA_DIRETA", situacao "ABERTA", compraImediata false, demandaId DEM-A, compradorId COMP-A, quantidadeTotal 30.00, valorReferencia 225.00 e itens [OF-Y, 30.00, precoUnitario 7.50, valorItem 225.00, participacao 1.0000]
-  E publica 1 modo_negociacao_definido com key = negociacaoId, correlationId "teste-mrc-05", compraImediata false, demandas[0] com quantidade 30.00 e destino Anápolis/GO, válido contra modo_negociacao_definido.schema.json
-  E GET /api/v1/mercado/demandas/DEM-A retorna saldo 50.00, emNegociacao 30.00 e saldoNegociavel 20.00
-  E o balanço de P retorna demandaTotal 20.00
+  Quando TK-COMP-A envia POST /api/v1/mercado/negociacoes com {"demandaId": DEM-A, "fornecimentoId": OF-Y, "quantidade": 30} e X-Correlation-Id "teste-mrc-05"
+  Então retorna 201 com modo "VENDA_DIRETA", situacao "ABERTA", compraImediata false, demandaId DEM-A, compradorId COMP-A, quantidadeTotal 30, valorReferencia 225.00 e itens [OF-Y, 30, precoUnitario 7.50, valorItem 225.00, participacao 1.0000]
+  E publica 1 modo_negociacao_definido com key = negociacaoId, correlationId "teste-mrc-05", compraImediata false, demandas[0] com quantidade 30 e destino Anápolis/GO, válido contra modo_negociacao_definido.schema.json
+  E GET /api/v1/mercado/demandas/DEM-A retorna saldo 50, emNegociacao 30 e saldoNegociavel 20
+  E o balanço de P retorna demandaTotal 20
 
 # CA-27
 Cenário: Negociações simultâneas limitadas ao saldo
   Dado o estado final da CA-26
-  Quando TK-COMP-A envia POST com {DEM-A, OF-X, 20.01}
+  Quando TK-COMP-A envia POST com {DEM-A, OF-X, 21}
   Então retorna 422 com codigo "QUANTIDADE_ACIMA_DO_SALDO"
-  Quando TK-COMP-A envia POST com {DEM-A, OF-X, 20.00}
-  Então retorna 201 e a demanda fica com emNegociacao 50.00 e saldoNegociavel 0.00
-  Quando TK-COMP-A envia POST com {DEM-A, OF-Y, 1.00}
+  Quando TK-COMP-A envia POST com {DEM-A, OF-X, 20}
+  Então retorna 201 e a demanda fica com emNegociacao 50 e saldoNegociavel 0
+  Quando TK-COMP-A envia POST com {DEM-A, OF-Y, 1}
   Então retorna 409 com codigo "NEGOCIACAO_JA_ABERTA"
 
 # CA-28
 Cenário: Preço acima do máximo e quantidade acima do disponível livre
   Dado o cenário E e fornecimento_atualizado de OF-X com preco 9.50
-  Quando TK-COMP-A envia POST com {DEM-A, OF-X, 10.00}
+  Quando TK-COMP-A envia POST com {DEM-A, OF-X, 10}
   Então retorna 422 com codigo "PRECO_ACIMA_DO_MAXIMO"
-  Quando TK-COMP-B envia POST com {DEM-B, OF-Y, 40.01}
+  Quando TK-COMP-B envia POST com {DEM-B, OF-Y, 41}
   Então retorna 422 com codigo "QUANTIDADE_INDISPONIVEL"
 
 # CA-29
 Cenário: Empresa não negocia com oferta própria
   Dado o cenário S e a demanda DEM-X
-  Quando TK-FORN-X-COMPRA envia POST com {DEM-X, OF-X, 5.00}
+  Quando TK-FORN-X-COMPRA envia POST com {DEM-X, OF-X, 5}
   Então retorna 403 com codigo "CONFLITO_DE_INTERESSE"
   E nada é publicado
 
 # CA-30
 Cenário: Oferta inexistente, zerada ou de outro produto
   Dado o cenário S
-  Quando TK-COMP-A envia POST com {DEM-A, "34000000-0000-4000-8000-000000000099", 1.00}
+  Quando TK-COMP-A envia POST com {DEM-A, "34000000-0000-4000-8000-000000000099", 1}
   Então retorna 422 com codigo "OFERTA_INDISPONIVEL"
-  Quando TK-COMP-A envia POST com {DEM-A, OF-Q, 1.00}
+  Quando TK-COMP-A envia POST com {DEM-A, OF-Q, 1}
   Então retorna 422 com codigo "PRODUTO_DIFERENTE"
 
 # CA-31
 Cenário: Demanda de outra empresa ou encerrada
   Dado o cenário E e DEM-A cancelada
-  Quando TK-COMP-A envia POST com {DEM-B, OF-Y, 1.00}
+  Quando TK-COMP-A envia POST com {DEM-B, OF-Y, 1}
   Então retorna 404 com codigo "DEMANDA_NAO_ENCONTRADA"
-  Quando TK-COMP-A envia POST com {DEM-A, OF-Y, 1.00}
+  Quando TK-COMP-A envia POST com {DEM-A, OF-Y, 1}
   Então retorna 409 com codigo "DEMANDA_ENCERRADA"
 
 # CA-32
@@ -1413,22 +1414,24 @@ Cenário: Escopo e corpo inválidos
   Então retorna 422 com codigo "VALIDACAO_INVALIDA"
   Quando TK-COMP-A envia POST com quantidade 0.001
   Então retorna 422 com codigo "VALIDACAO_INVALIDA"
-  Quando TK-COMP-A envia POST com {"demandaId": DEM-A, "fornecimentoId": OF-Y, "quantidade": 30.00, "compraImediata": "true"}
+  Quando TK-COMP-A envia POST com {"demandaId": DEM-A, "fornecimentoId": OF-Y, "quantidade": 30, "compraImediata": "true"}
   Então retorna 422 com codigo "VALIDACAO_INVALIDA"
-  Quando o handler recebe fornecimento_atualizado de OF-Y com preco 0.01 e TK-COMP-A envia POST com {DEM-A, OF-Y, 0.01}
-  Então retorna 422 com codigo "VALIDACAO_INVALIDA" (valorItem 0.00) e nada é publicado
+  Quando TK-COMP-A envia POST com {DEM-A, OF-Y, 12.5}
+  Então retorna 422 com codigo "VALIDACAO_INVALIDA" (quantidade não inteira, DG-71)
+  Quando o handler recebe demanda_criada de DEM-B e fornecimento_atualizado de OF-Y com preco 3000000000000.00 e TK-COMP-B envia POST com {DEM-B, OF-Y, 40}
+  Então retorna 422 com codigo "VALIDACAO_INVALIDA" (valorItem acima de 99999999999999.99) e nada é publicado
 
 # CA-33
 Cenário: Idempotency-Key repetida e compra imediata
   Dado o cenário S
-  Quando TK-COMP-A envia duas vezes POST com {DEM-A, OF-Y, 30.00} e Idempotency-Key "k-1"
+  Quando TK-COMP-A envia duas vezes POST com {DEM-A, OF-Y, 30} e Idempotency-Key "k-1"
   Então as duas respostas são 201 com o mesmo corpo e 1 único modo_negociacao_definido é publicado
-  Quando TK-COMP-A envia POST com {DEM-A, OF-Y, 10.00} e Idempotency-Key "k-1"
+  Quando TK-COMP-A envia POST com {DEM-A, OF-Y, 10} e Idempotency-Key "k-1"
   Então retorna 409 com codigo "IDEMPOTENCIA_CONFLITO"
-  Quando TK-COMP-A envia POST com {"demandaId": DEM-A, "fornecimentoId": OF-X, "quantidade": 10.00, "compraImediata": true}
-  Então retorna 201 com compraImediata true e itens [OF-X, 10.00, precoUnitario 8.00, valorItem 80.00, participacao 1.0000]
+  Quando TK-COMP-A envia POST com {"demandaId": DEM-A, "fornecimentoId": OF-X, "quantidade": 10, "compraImediata": true}
+  Então retorna 201 com compraImediata true e itens [OF-X, 10, precoUnitario 8.00, valorItem 80.00, participacao 1.0000]
   E publica 1 modo_negociacao_definido com compraImediata true, válido contra modo_negociacao_definido.schema.json
-  E GET /api/v1/mercado/demandas/DEM-A retorna emNegociacao 40.00 e saldoNegociavel 10.00
+  E GET /api/v1/mercado/demandas/DEM-A retorna emNegociacao 40 e saldoNegociavel 10
 ```
 
 ### RF-09 — Formar o lote pela sugestão
@@ -1442,52 +1445,52 @@ Cenário: Idempotency-Key repetida e compra imediata
 # CA-34
 Cenário: Primeiro aceite abre a janela de adesão
   Dado o cenário E
-  Quando TK-FORN-X envia às 12:00 POST /api/v1/mercado/sugestoes-leilao/S1/aceites com {"fornecimentoId": OF-X, "quantidade": 60.00}
-  Então retorna 201 com situacao "EM_FORMACAO", quantidadeNoLote 60.00, fornecedoresNoLote 1, janelaEncerraEm "2026-11-20T13:00:00.000Z", duracaoLeilaoHoras 24 e minhaParticipacao {OF-X, 60.00}
-  E o balanço de P retorna ofertaTotal 40.00 e a vitrine não lista OF-X
+  Quando TK-FORN-X envia às 12:00 POST /api/v1/mercado/sugestoes-leilao/S1/aceites com {"fornecimentoId": OF-X, "quantidade": 60}
+  Então retorna 201 com situacao "EM_FORMACAO", quantidadeNoLote 60, fornecedoresNoLote 1, janelaEncerraEm "2026-11-20T13:00:00.000Z", duracaoLeilaoHoras 24 e minhaParticipacao {OF-X, 60}
+  E o balanço de P retorna ofertaTotal 40 e a vitrine não lista OF-X
   E nada é publicado
 
 # CA-35
 Cenário: Alterar a quantidade, sair do lote antes de T1 e escolher a duração do leilão
   Dado o estado final da CA-34
-  Quando TK-FORN-X envia PUT /api/v1/mercado/sugestoes-leilao/S1/aceites/OF-X com {"quantidade": 50.00}
-  Então retorna 200 com quantidadeNoLote 50.00 e a vitrine lista OF-X com quantidadeDisponivel 10.00
+  Quando TK-FORN-X envia PUT /api/v1/mercado/sugestoes-leilao/S1/aceites/OF-X com {"quantidade": 50}
+  Então retorna 200 com quantidadeNoLote 50 e a vitrine lista OF-X com quantidadeDisponivel 10
   Quando TK-FORN-X envia DELETE /api/v1/mercado/sugestoes-leilao/S1/aceites/OF-X
   Então retorna 204, S1 volta a "ABERTA" com janelaEncerraEm null e a vitrine lista OF-X com 60.00
-  Quando TK-FORN-X envia às 12:00 POST com {"fornecimentoId": OF-X, "quantidade": 60.00, "duracaoLeilaoHoras": 48}
+  Quando TK-FORN-X envia às 12:00 POST com {"fornecimentoId": OF-X, "quantidade": 60, "duracaoLeilaoHoras": 48}
   Então retorna 201 com situacao "EM_FORMACAO" e duracaoLeilaoHoras 48
-  Quando TK-FORN-Y envia às 12:05 POST com {"fornecimentoId": OF-Y, "quantidade": 40.00, "duracaoLeilaoHoras": 12}
+  Quando TK-FORN-Y envia às 12:05 POST com {"fornecimentoId": OF-Y, "quantidade": 40, "duracaoLeilaoHoras": 12}
   Então retorna 201 com situacao "CONVERTIDA" e duracaoLeilaoHoras 48
   E o leilao_iniciado publicado tem iniciaEm "2026-11-20T12:05:00.000Z" e encerraEm "2026-11-22T12:05:00.000Z"
 
 # CA-36
 Cenário: Oferta de outra empresa, de outro produto, repetida ou acima do disponível
   Dado o estado final da CA-34
-  Quando TK-FORN-Y envia POST com {OF-X, 10.00}
+  Quando TK-FORN-Y envia POST com {OF-X, 10}
   Então retorna 403 com codigo "OFERTA_DE_OUTRA_EMPRESA"
-  Quando TK-FORN-Z envia POST com {OF-Q, 1.00}
+  Quando TK-FORN-Z envia POST com {OF-Q, 1}
   Então retorna 422 com codigo "PRODUTO_DIFERENTE"
-  Quando TK-FORN-X envia POST com {OF-X, 1.00}
+  Quando TK-FORN-X envia POST com {OF-X, 1}
   Então retorna 409 com codigo "ACEITE_JA_REGISTRADO"
-  Quando TK-FORN-Y envia POST com {OF-Y, 40.01}
+  Quando TK-FORN-Y envia POST com {OF-Y, 41}
   Então retorna 422 com codigo "QUANTIDADE_INDISPONIVEL"
-  Quando TK-FORN-Y envia POST com {"fornecimentoId": OF-Y, "quantidade": 1.00, "duracaoLeilaoHoras": 0}, e de novo com 1.5, "48" e null
+  Quando TK-FORN-Y envia POST com {"fornecimentoId": OF-Y, "quantidade": 1, "duracaoLeilaoHoras": 0}, e de novo com 1.5, "48" e null
   Então cada resposta é 422 com codigo "VALIDACAO_INVALIDA"
-  Quando TK-FORN-Y envia PUT /api/v1/mercado/sugestoes-leilao/S1/aceites/OF-Y com {"quantidade": 1.00}
+  Quando TK-FORN-Y envia PUT /api/v1/mercado/sugestoes-leilao/S1/aceites/OF-Y com {"quantidade": 1}
   Então retorna 404 com codigo "ACEITE_NAO_ENCONTRADO"
 
 # CA-37
 Cenário: Sugestão inexistente ou encerrada
-  Quando TK-FORN-X envia POST /api/v1/mercado/sugestoes-leilao/33000000-0000-4000-8000-000000000077/aceites com {OF-X, 1.00}
+  Quando TK-FORN-X envia POST /api/v1/mercado/sugestoes-leilao/33000000-0000-4000-8000-000000000077/aceites com {OF-X, 1}
   Então retorna 404 com codigo "SUGESTAO_NAO_ENCONTRADA"
   Dado o estado final da CA-20
-  Quando TK-FORN-X envia POST /api/v1/mercado/sugestoes-leilao/S1/aceites com {OF-X, 1.00}
+  Quando TK-FORN-X envia POST /api/v1/mercado/sugestoes-leilao/S1/aceites com {OF-X, 1}
   Então retorna 409 com codigo "SUGESTAO_ENCERRADA"
 
 # CA-38
 Cenário: Oferta zerada não entra no lote
-  Dado o cenário E e fornecimento_atualizado de OF-Y com quantidadeDisponivel 0.00
-  Quando TK-FORN-Y envia POST /api/v1/mercado/sugestoes-leilao/S1/aceites com {OF-Y, 1.00}
+  Dado o cenário E e fornecimento_atualizado de OF-Y com quantidadeDisponivel 0
+  Quando TK-FORN-Y envia POST /api/v1/mercado/sugestoes-leilao/S1/aceites com {OF-Y, 1}
   Então retorna 422 com codigo "OFERTA_INDISPONIVEL"
 ```
 
@@ -1502,9 +1505,9 @@ Cenário: Oferta zerada não entra no lote
 # CA-39
 Cenário: Lote fecha quando todos os fornecedores elegíveis aceitam
   Dado o estado final da CA-34 e agora 2026-11-20T12:10:00.000Z
-  Quando TK-FORN-Y envia POST /api/v1/mercado/sugestoes-leilao/S1/aceites com {OF-Y, 40.00} e X-Correlation-Id "teste-mrc-10"
+  Quando TK-FORN-Y envia POST /api/v1/mercado/sugestoes-leilao/S1/aceites com {OF-Y, 40} e X-Correlation-Id "teste-mrc-10"
   Então retorna 201 com situacao "CONVERTIDA" e negociacaoId não nulo
-  E publica, nesta ordem e com key = negociacaoId, modo_negociacao_definido com modo "LEILAO_DIRETO", demandas [] e valorReferencia 780.00, e leilao_iniciado com quantidadeTotal 100.00, precoInicial 780.00, incrementoMinimo 7.80, iniciaEm "2026-11-20T12:10:00.000Z", encerraEm "2026-11-21T12:10:00.000Z" e itens [OF-X 60.00 × 8.00 = 480.00, participacao 0.6154; OF-Y 40.00 × 7.50 = 300.00, participacao 0.3846]
+  E publica, nesta ordem e com key = negociacaoId, modo_negociacao_definido com modo "LEILAO_DIRETO", demandas [] e valorReferencia 780.00, e leilao_iniciado com quantidadeTotal 100, precoInicial 780.00, incrementoMinimo 7.80, iniciaEm "2026-11-20T12:10:00.000Z", encerraEm "2026-11-21T12:10:00.000Z" e itens [OF-X 60 × 8.00 = 480.00, participacao 0.6154; OF-Y 40 × 7.50 = 300.00, participacao 0.3846]
   E os dois eventos são válidos contra os schemas de docs/mercado/contratos/
 
 # CA-40
@@ -1513,29 +1516,29 @@ Cenário: Lote fecha no fim da janela com um único fornecedor
   Quando executar_prazos roda com agora 2026-11-20T12:59:59.999Z
   Então devolve 0 e nada é publicado
   Quando executar_prazos roda com agora 2026-11-20T13:00:00.000Z
-  Então devolve 1 e publica leilao_iniciado com 1 item (OF-X 60.00, participacao 1.0000), precoInicial 480.00, incrementoMinimo 4.80 e encerraEm "2026-11-21T13:00:00.000Z"
+  Então devolve 1 e publica leilao_iniciado com 1 item (OF-X 60, participacao 1.0000), precoInicial 480.00, incrementoMinimo 4.80 e encerraEm "2026-11-21T13:00:00.000Z"
   Quando executar_prazos roda de novo com o mesmo agora
   Então devolve 0 e nada é publicado
 
 # CA-41
 Cenário: Oferta nova durante a formação fecha o lote com quem aceitou
   Dado o estado final da CA-34
-  Quando às 12:20 o handler recebe fornecimento_criado de OF-W com quantidadeDisponivel 200.00
-  Então S1 passa a "CONVERTIDA" e é publicado leilao_iniciado com 1 item (OF-X 60.00) e iniciaEm "2026-11-20T12:20:00.000Z"
+  Quando às 12:20 o handler recebe fornecimento_criado de OF-W com quantidadeDisponivel 200
+  Então S1 passa a "CONVERTIDA" e é publicado leilao_iniciado com 1 item (OF-X 60) e iniciaEm "2026-11-20T12:20:00.000Z"
 
 # CA-42
 Cenário: Item cuja oferta encerrou durante a formação sai do lote
-  Dado o estado final da CA-34 e estoque_atualizado de OF-X com operacao "ENCERRAMENTO" e quantidadeDisponivel 0.00
+  Dado o estado final da CA-34 e estoque_atualizado de OF-X com operacao "ENCERRAMENTO" e quantidadeDisponivel 0
   Quando executar_prazos roda com agora 2026-11-20T13:00:00.000Z
   Então S1 passa a "ENCERRADA", nenhuma negociação é criada e nada é publicado
 
 # CA-43
 Cenário: Fornecedor com leilão aberto do produto não entra em outra sugestão
-  Dado o cenário E, aceite de FORN-X com OF-X 60.00 e de FORN-Y com OF-Y 20.00 às 12:00, lote L1 fechado às 12:00
-  E estoque_atualizado de OF-X com quantidadeDisponivel 0.00 e de OF-Y com quantidadeDisponivel 20.00 (reserva do pedido temporário)
+  Dado o cenário E, aceite de FORN-X com OF-X 60 e de FORN-Y com OF-Y 20 às 12:00, lote L1 fechado às 12:00
+  E estoque_atualizado de OF-X com quantidadeDisponivel 0 e de OF-Y com quantidadeDisponivel 20 (reserva do pedido temporário)
   Quando GET /api/v1/mercado/sugestoes-leilao com TK-FORN-Y
   Então retorna items []
-  Quando TK-FORN-Y envia POST /api/v1/mercado/sugestoes-leilao/S2/aceites com {OF-Y, 10.00}, sendo S2 a sugestão ativa de P aberta depois de L1
+  Quando TK-FORN-Y envia POST /api/v1/mercado/sugestoes-leilao/S2/aceites com {OF-Y, 10}, sendo S2 a sugestão ativa de P aberta depois de L1
   Então retorna 409 com codigo "FORNECEDOR_EM_LEILAO"
 ```
 
@@ -1550,29 +1553,29 @@ Cenário: Fornecedor com leilão aberto do produto não entra em outra sugestão
 # CA-44
 Cenário: Acordo na direta abate o saldo
   Dado o estado final da CA-26 (negociação D1)
-  Quando o handler recebe negociacao_fechada de D1 com status "ENCERRADO" e alocacoes [{OF-Y, quantidade 30.00}]
+  Quando o handler recebe negociacao_fechada de D1 com status "ENCERRADO" e alocacoes [{OF-Y, quantidade 30}]
   Então GET /api/v1/mercado/negociacoes/D1 retorna situacao "CONCLUIDA"
-  E DEM-A fica com saldo 20.00, emNegociacao 0.00 e situacao "AGUARDANDO"
-  Quando TK-COMP-A abre a direta D2 com {DEM-A, OF-X, 20.00} e o handler recebe negociacao_fechada de D2 com status "ENCERRADO" e alocacoes [{OF-X, 20.00}]
-  Então DEM-A fica com saldo 0.00 e situacao "ATENDIDA"
+  E DEM-A fica com saldo 20, emNegociacao 0 e situacao "AGUARDANDO"
+  Quando TK-COMP-A abre a direta D2 com {DEM-A, OF-X, 20} e o handler recebe negociacao_fechada de D2 com status "ENCERRADO" e alocacoes [{OF-X, 20}]
+  Então DEM-A fica com saldo 0 e situacao "ATENDIDA"
 
 # CA-45
 Cenário: Direta sem acordo devolve a quantidade ao saldo negociável
   Dado o estado final da CA-26
   Quando o handler recebe negociacao_fechada de D1 com status "RECUSADO" e alocacoes []
-  Então D1 fica "SEM_ACORDO" e DEM-A fica com saldo 50.00, emNegociacao 0.00 e saldoNegociavel 50.00
+  Então D1 fica "SEM_ACORDO" e DEM-A fica com saldo 50, emNegociacao 0 e saldoNegociavel 50
 
 # CA-46
 Cenário: Leilão vencido com demanda indicada pelo comprador
   Dado o cenário L
-  Quando o handler recebe negociacao_fechada de L1 com status "ENCERRADO", compradorId COMP-B, demandaId DEM-B e alocacoes [{OF-X, 60.00}, {OF-Y, 40.00}]
-  Então L1 fica "CONCLUIDA" e DEM-B fica com saldo 0.00 e situacao "ATENDIDA"
+  Quando o handler recebe negociacao_fechada de L1 com status "ENCERRADO", compradorId COMP-B, demandaId DEM-B e alocacoes [{OF-X, 60}, {OF-Y, 40}]
+  Então L1 fica "CONCLUIDA" e DEM-B fica com saldo 0 e situacao "ATENDIDA"
 
 # CA-47
 Cenário: Leilão deserto não muda demandas
   Dado o cenário L
   Quando o handler recebe negociacao_fechada de L1 com status "DESERTO" e alocacoes []
-  Então L1 fica "SEM_ACORDO" e DEM-A e DEM-B continuam "AGUARDANDO" com saldo 50.00 e 80.00
+  Então L1 fica "SEM_ACORDO" e DEM-A e DEM-B continuam "AGUARDANDO" com saldo 50 e 80
 
 # CA-48
 Cenário: Fechamento desconhecido, repetido ou com demanda de outro comprador
@@ -1580,7 +1583,7 @@ Cenário: Fechamento desconhecido, repetido ou com demanda de outro comprador
   Quando o handler recebe negociacao_fechada de 31000000-0000-4000-8000-000000000099 com status "ENCERRADO"
   Então nada muda, a mensagem fica registrada como processada e nada é publicado
   Quando o handler recebe negociacao_fechada de L1 com status "ENCERRADO", compradorId COMP-B e demandaId DEM-A
-  Então L1 fica "CONCLUIDA" e DEM-A continua "AGUARDANDO" com saldo 50.00
+  Então L1 fica "CONCLUIDA" e DEM-A continua "AGUARDANDO" com saldo 50
   Quando o handler recebe outro negociacao_fechada de L1 com status "DESERTO"
   Então L1 continua "CONCLUIDA"
 ```
@@ -1599,8 +1602,8 @@ Cenário: Demanda com prazo vencido sai do balanço
   Quando executar_prazos roda com agora 2026-11-30T23:59:59.000Z
   Então devolve 0 e GET /api/v1/mercado/demandas/DEM-A retorna prazoVencido false
   Quando executar_prazos roda com agora 2026-11-30T23:59:59.001Z
-  Então devolve 1, DEM-A continua "AGUARDANDO" com prazoVencido true e encerradaEm null, e o balanço de P retorna demandaTotal 0.00
-  Quando TK-COMP-A envia POST /api/v1/mercado/negociacoes com {DEM-A, OF-Y, 10.00}
+  Então devolve 1, DEM-A continua "AGUARDANDO" com prazoVencido true e encerradaEm null, e o balanço de P retorna demandaTotal 0
+  Quando TK-COMP-A envia POST /api/v1/mercado/negociacoes com {DEM-A, OF-Y, 10}
   Então retorna 409 com codigo "DEMANDA_ENCERRADA"
 ```
 
@@ -1614,7 +1617,7 @@ Cenário: Demanda com prazo vencido sai do balanço
 ```gherkin
 # CA-50
 Cenário: Cada empresa vê leilões e as próprias diretas
-  Dado o cenário L e a direta D1 de COMP-A com {DEM-A, OF-Y, 10.00}, aberta às 12:05
+  Dado o cenário L e a direta D1 de COMP-A com {DEM-A, OF-Y, 10}, aberta às 12:05
   Quando GET /api/v1/mercado/negociacoes com TK-COMP-A
   Então retorna total 2 (D1 e L1)
   Quando GET /api/v1/mercado/negociacoes?modo=VENDA_DIRETA com TK-COMP-B
@@ -1626,7 +1629,7 @@ Cenário: Cada empresa vê leilões e as próprias diretas
 
 # CA-51
 Cenário: Leilão aberto mostra que a oferta passou a cobrir a demanda
-  Dado o cenário L, estoque_atualizado de OF-X e OF-Y com quantidadeDisponivel 0.00 às 12:15 e fornecimento_criado de OF-W às 12:30
+  Dado o cenário L, estoque_atualizado de OF-X e OF-Y com quantidadeDisponivel 0 às 12:15 e fornecimento_criado de OF-W às 12:30
   Quando GET /api/v1/mercado/negociacoes/L1 com TK-COMP-B às 13:00
   Então retorna 200 com contextoProduto {"situacao": "OFERTA_SUFICIENTE", "desde": "2026-11-20T12:30:00.000Z"} e situacao "ABERTA"
 
@@ -1673,7 +1676,7 @@ Cenário: Chaves públicas indisponíveis
 Cenário: Mesma demanda entregue cinco vezes
   Dado o cenário S sem DEM-A
   Quando o handler recebe 5 vezes o mesmo envelope de demanda_criada de DEM-A
-  Então existe 1 demanda DEM-A, o balanço retorna demandaTotal 50.00 e (demanda-service, eventId) aparece 1 vez em processed_events
+  Então existe 1 demanda DEM-A, o balanço retorna demandaTotal 50 e (demanda-service, eventId) aparece 1 vez em processed_events
 
 # CA-56
 Cenário: Envelope sem payload, duas vezes
@@ -1725,7 +1728,7 @@ Cenário: Prontidão acompanha as dependências
 # CA-59
 Cenário: Exceção inesperada do repositório
   Dado o cenário S e repositorio.obter_demanda lançando ValueError
-  Quando TK-COMP-A envia POST /api/v1/mercado/negociacoes com {DEM-A, OF-Y, 10.00}
+  Quando TK-COMP-A envia POST /api/v1/mercado/negociacoes com {DEM-A, OF-Y, 10}
   Então retorna 500 com codigo "ERRO_INTERNO" e Content-Type application/problem+json
   E nada é publicado
 ```
@@ -1738,8 +1741,8 @@ Cenário: Exceção inesperada do repositório
 | RN-02 | Cópia do produto: `produto_cadastrado` e `produto_atualizado` gravam `nome`, `unidade` e `atualizadoEm`, com a mesma comparação de instante da RN-01, feita depois de `bloquear_produto` (DG-68). | `produto_atualizado` com instante igual ao gravado → ignorado. |
 | RN-03 | Unidade: se o produto estiver na cópia local, oferta (`fornecimento_*`) e demanda (`demanda_*`) com `unidade` diferente da do produto são mensagens inválidas (DLT `EVENTO_INVALIDO`, detalhe `"Unidade diferente da do produto."`). A comparação é feita depois de bloquear o produto (e, nos eventos de demanda, os IDs antes dele, DG-68), para valer a unidade gravada naquele momento; o `demanda_criada` `RECORRENTE` não bloqueia o produto (§13.1) (DG-69). Produto ainda desconhecido: a unidade do evento é aceita sem comparação. Não há conversão entre unidades. (DG-06) | P em `TON`, oferta em `KG` → DLT. |
 | RN-04 | Oferta negociável: `preco > 0` e `quantidadeDisponivel > 0`. Quantidade comprometida = soma das quantidades dos aceites da oferta em sugestões `EM_FORMACAO`. Disponível livre = `max(0, quantidadeDisponivel − quantidade comprometida)`. A reserva de estoque dos pedidos temporários (pedidos pela Negociação, na direta e no leilão) já chega descontada em `quantidadeDisponivel`; o serviço não faz outro desconto. (DG-05, DG-10, DG-51, PROF-09) | Disponível 60.00 com aceite de 60.00 → livre 0.00. |
-| RN-05 | Escala: valores e quantidades com mais de 2 casas (participação: 4 casas) são rejeitados na entrada; toda conta usa `Decimal` e arredonda só onde a regra manda. | `quantidade` 0.001 → `422 VALIDACAO_INVALIDA`. |
-| RN-06 | Balanço por `produtoId`: oferta total = soma do disponível livre das ofertas negociáveis; demanda total = soma do saldo negociável das demandas abertas; situação conforme o glossário. É recalculado, com `bloquear_produto`, na mesma transação de toda mudança de ofertas, demandas, aceites ou negociações do produto. Quando a situação muda, inclusive no primeiro cálculo do produto, grava `situacaoDesde = agora` (`salvar_situacao_balanco`). Depois de cada recálculo, aplica a RN-16 e, se houver sugestão `EM_FORMACAO` com o gatilho falso, a RN-21. Produto conhecido = na cópia de produtos ou referenciado por oferta ou demanda (`obter_produto` ou `obter_situacao_balanco` não nulo); senão a API-04 e a API-05 respondem `404 PRODUTO_NAO_ENCONTRADO`. (DG-01, DG-02, DG-05, PROF-01) | Cenário E: 100.00 × 130.00 → `DEMANDA_EXCEDENTE`, excesso 30.00. |
+| RN-05 | Escala: valores com mais de 2 casas e quantidades que não são inteiras (DG-71) são rejeitados na entrada (participação: 4 casas na saída); toda conta usa `Decimal` e arredonda só onde a regra manda. | `quantidade` 0.001 ou 12.5 → `422 VALIDACAO_INVALIDA`. |
+| RN-06 | Balanço por `produtoId`: oferta total = soma do disponível livre das ofertas negociáveis; demanda total = soma do saldo negociável das demandas abertas; situação conforme o glossário. É recalculado, com `bloquear_produto`, na mesma transação de toda mudança de ofertas, demandas, aceites ou negociações do produto. Quando a situação muda, inclusive no primeiro cálculo do produto, grava `situacaoDesde = agora` (`salvar_situacao_balanco`). Depois de cada recálculo, aplica a RN-16 e, se houver sugestão `EM_FORMACAO` com o gatilho falso, a RN-21. Produto conhecido = na cópia de produtos ou referenciado por oferta ou demanda (`obter_produto` ou `obter_situacao_balanco` não nulo); senão a API-04 e a API-05 respondem `404 PRODUTO_NAO_ENCONTRADO`. (DG-01, DG-02, DG-05, PROF-01) | Cenário E: 100 × 130 → `DEMANDA_EXCEDENTE`, excesso 30. |
 | RN-07 | Aptidão (oferta para demanda): mesmo `produtoId`; oferta negociável com disponível livre > 0; `preco ≤ precoMaximo` quando `precoMaximo` não é nulo; `fornecedorId ≠ compradorId`; demanda aberta (aguardando e sem prazo vencido; senão `apta = false` para todas as ofertas). A quantidade não precisa cobrir a demanda inteira (atendimento parcial, RN-15). (DG-32) | DEM-A (máx. 9.00) × OF-X a 9.50 → não apta. |
 | RN-08 | Demandas: `demanda_criada` `UNICA` cria a demanda `AGUARDANDO` com `saldo = quantidade`; `RECORRENTE` só grava o modelo (fora do balanço e das rotas); `demanda_recorrente_gerada` cria a demanda com `demandaId = ocorrenciaId` e `demandaOrigemId = demandaId` do evento; se o modelo de origem estiver gravado com `cancelado = true`, ou houver cancelamento antecipado (RN-09) do `demandaId` de origem com o mesmo `compradorId`, a ocorrência é ignorada, sem DLT (DG-04). Se houver cancelamento antecipado (RN-09) do mesmo `demandaId` (ou `ocorrenciaId`) e do mesmo `compradorId`, a demanda nasce `CANCELADA` com `encerradaEm = agora` e o modelo nasce com `cancelado = true`; nenhum dos dois entra no balanço. `demandaId` já existente (com outro `eventId`) → ignorado, sem DLT. `destino` é obrigatório. (DG-02, DG-03) | Ocorrência ...031 de origem ...003 → demanda ...031. |
 | RN-09 | Cancelamento: se `demandaId` for uma demanda `AGUARDANDO` com o mesmo `compradorId` → `CANCELADA`, `encerradaEm = agora`. Se for um modelo recorrente com o mesmo `compradorId` → modelo cancelado e todas as demandas `AGUARDANDO` com aquele `demandaOrigemId` → `CANCELADA`. `demandaId` desconhecido (nem demanda nem modelo) → grava o cancelamento antecipado (`salvar_cancelamento_antecipado`), porque `demanda_cancelada` pode chegar antes da criação (tópicos diferentes), e cancela as demandas `AGUARDANDO` com `demandaOrigemId` igual a esse `demandaId` e o mesmo `compradorId` (ocorrências que chegaram antes do modelo). Já encerrado ou com outro `compradorId` → ignorado, sem DLT. Negociações diretas abertas da demanda continuam. (DG-04) | Cancelar ...003 → ...031 e ...032 `CANCELADA`. |
@@ -1747,10 +1750,10 @@ Cenário: Exceção inesperada do repositório
 | RN-11 | Vitrine pública para compradores e fornecedores, com preço, quantidade, origem e fornecedor de cada oferta (DG-49): ofertas negociáveis do produto com disponível livre > 0, em ordem de `preco` crescente; empate por disponível livre decrescente; depois `criadaEm` crescente; depois `fornecimentoId` crescente. A vitrine é o "leilão reverso" do professor: só ordenação, sem evento nem prazo. (PROF-06) | OF-Y 7.50 antes de OF-X 8.00. |
 | RN-12 | Escopos e visibilidade: rotas de negócio aceitam só `BUYER` e `SUPPLIER`, conforme a tabela do §7.2; escopo errado → `403 ACESSO_NEGADO`. O balanço (API-04) é consultável por qualquer `BUYER` ou `SUPPLIER`, mesmo sem oferta ou demanda do produto, e mostra só totais (DG-50). Leilões são visíveis a todo token `BUYER` ou `SUPPLIER`. Negociação direta é visível ao comprador (`BUYER` e `compradorId` = empresa) e ao fornecedor da oferta (`SUPPLIER` e `fornecedorId` = empresa); invisível → `404 NEGOCIACAO_NAO_ENCONTRADA`. | COMP-B em D1 de COMP-A → 404. |
 | RN-13 | Demanda visível só ao comprador dono (`BUYER` e `compradorId` = empresa); outra empresa ou demanda inexistente → `404 DEMANDA_NAO_ENCONTRADA`. Vale para a API-06, o `demandaId` da API-05 e da API-07. | COMP-A em DEM-B → 404. |
-| RN-14 | Negociação direta: o comprador escolhe a oferta e a quantidade (o serviço nunca forma pares sozinho). Na ordem do §7.2: demanda visível (RN-13); demanda `AGUARDANDO` e sem prazo vencido (senão `409 DEMANDA_ENCERRADA`); oferta existente e negociável (senão `422 OFERTA_INDISPONIVEL`); mesmo produto (senão `422 PRODUTO_DIFERENTE`); `fornecedorId ≠ compradorId` (senão `403 CONFLITO_DE_INTERESSE`); preço dentro do máximo (senão `422 PRECO_ACIMA_DO_MAXIMO`); nenhuma direta `ABERTA` para o mesmo par demanda × oferta (senão `409 NEGOCIACAO_JA_ABERTA`); quantidade ≤ saldo negociável (senão `422 QUANTIDADE_ACIMA_DO_SALDO`); quantidade ≤ disponível livre (senão `422 QUANTIDADE_INDISPONIVEL`); `valorItem` (`quantidade × precoUnitario`, 2 casas, `ROUND_HALF_UP`) maior que `0.00` e no máximo `99999999999999.99` (senão `422 VALIDACAO_INVALIDA`). O preço da oferta é copiado para o item e não muda depois. A Negociação abre a direta com o mesmo `negociacaoId` e pede o pedido temporário, que nasce na abertura (PROF-03). (DG-30, DG-31, DG-34, DG-52) | DEM-A + OF-Y 30.00 → 201, `valorItem` 225.00. |
-| RN-15 | Saldo: abrir uma direta soma a quantidade em `emNegociacao`. Uma demanda pode ter várias diretas abertas com ofertas diferentes, desde que a soma não passe do saldo. (DG-32, DG-33) | DEM-A 50.00: 30.00 + 20.00 → ok; mais 0.01 → 422. |
+| RN-14 | Negociação direta: o comprador escolhe a oferta e a quantidade (o serviço nunca forma pares sozinho). Na ordem do §7.2: demanda visível (RN-13); demanda `AGUARDANDO` e sem prazo vencido (senão `409 DEMANDA_ENCERRADA`); oferta existente e negociável (senão `422 OFERTA_INDISPONIVEL`); mesmo produto (senão `422 PRODUTO_DIFERENTE`); `fornecedorId ≠ compradorId` (senão `403 CONFLITO_DE_INTERESSE`); preço dentro do máximo (senão `422 PRECO_ACIMA_DO_MAXIMO`); nenhuma direta `ABERTA` para o mesmo par demanda × oferta (senão `409 NEGOCIACAO_JA_ABERTA`); quantidade ≤ saldo negociável (senão `422 QUANTIDADE_ACIMA_DO_SALDO`); quantidade ≤ disponível livre (senão `422 QUANTIDADE_INDISPONIVEL`); `valorItem` (`quantidade × precoUnitario`, 2 casas, `ROUND_HALF_UP`) maior que `0.00` e no máximo `99999999999999.99` (senão `422 VALIDACAO_INVALIDA`). O preço da oferta é copiado para o item e não muda depois. A Negociação abre a direta com o mesmo `negociacaoId` e pede o pedido temporário, que nasce na abertura (PROF-03). (DG-30, DG-31, DG-34, DG-52) | DEM-A + OF-Y 30 → 201, `valorItem` 225.00. |
+| RN-15 | Saldo: abrir uma direta soma a quantidade em `emNegociacao`. Uma demanda pode ter várias diretas abertas com ofertas diferentes, desde que a soma não passe do saldo. (DG-32, DG-33) | DEM-A 50: 30 + 20 → ok; mais 1 → 422. |
 | RN-16 | Sugestão: no máximo uma ativa (`ABERTA` ou `EM_FORMACAO`) por produto. Recalculado o balanço: sem sugestão ativa e gatilho verdadeiro → cria uma `ABERTA`; sugestão `ABERTA` e gatilho falso → `ENCERRADA`. `excessoDemanda` é atualizado a cada recálculo. A API-10 mostra a sugestão à empresa com aceite nela ou que é fornecedor elegível; nunca mostra nomes de outros fornecedores. Sem expiração por tempo. (DG-01, DG-07, DG-09, DG-12) | Oferta nova cobre a demanda → `ENCERRADA` na hora. |
-| RN-17 | Aceite (API-11), na ordem do §7.2: sugestão ativa e, se `EM_FORMACAO`, `agora < janelaEncerraEm` (senão `409 SUGESTAO_ENCERRADA`); oferta existente e negociável (senão `422 OFERTA_INDISPONIVEL`); oferta da empresa do token (senão `403 OFERTA_DE_OUTRA_EMPRESA`); mesmo produto (senão `422 PRODUTO_DIFERENTE`); empresa sem item em leilão `ABERTA` do produto (senão `409 FORNECEDOR_EM_LEILAO`); oferta sem aceite na sugestão (senão `409 ACEITE_JA_REGISTRADO`); quantidade ≤ disponível livre (senão `422 QUANTIDADE_INDISPONIVEL`). Uma empresa pode ter parte do estoque no lote e o resto na direta. (DG-14, DG-15, DG-17) | FORN-Y com OF-Y 40.01 (livre 40.00) → 422. |
+| RN-17 | Aceite (API-11), na ordem do §7.2: sugestão ativa e, se `EM_FORMACAO`, `agora < janelaEncerraEm` (senão `409 SUGESTAO_ENCERRADA`); oferta existente e negociável (senão `422 OFERTA_INDISPONIVEL`); oferta da empresa do token (senão `403 OFERTA_DE_OUTRA_EMPRESA`); mesmo produto (senão `422 PRODUTO_DIFERENTE`); empresa sem item em leilão `ABERTA` do produto (senão `409 FORNECEDOR_EM_LEILAO`); oferta sem aceite na sugestão (senão `409 ACEITE_JA_REGISTRADO`); quantidade ≤ disponível livre (senão `422 QUANTIDADE_INDISPONIVEL`). Uma empresa pode ter parte do estoque no lote e o resto na direta. (DG-14, DG-15, DG-17) | FORN-Y com OF-Y 41 (livre 40) → 422. |
 | RN-18 | Janela de adesão: o primeiro aceite de uma sugestão `ABERTA` a leva a `EM_FORMACAO` com `janelaEncerraEm = agora + LEILAO_JANELA_ADESAO_MINUTOS` e grava na sugestão o `correlationId` da requisição e a duração do leilão (`duracaoLeilaoHoras` do aceite, ou `null` para usar `LEILAO_DURACAO_HORAS`). Aceites seguintes não mudam a janela, a duração nem o `correlationId`; o `duracaoLeilaoHoras` deles é ignorado. Quando a sugestão volta a `ABERTA` (último aceite removido), janela, duração e `correlationId` voltam a `null`. (DG-10, DG-13, DG-70) | Aceite às 12:00 com 48 → janela até 13:00 e leilão de 48 h. |
 | RN-19 | Alterar e sair (API-12, API-13): permitidos enquanto a sugestão está `EM_FORMACAO` e `agora < janelaEncerraEm`; senão `409 SUGESTAO_ENCERRADA`. Na alteração, a nova quantidade deve ser ≤ disponível livre + quantidade atual do aceite (senão `422 QUANTIDADE_INDISPONIVEL`). Aceite inexistente ou de oferta de outra empresa → `404 ACEITE_NAO_ENCONTRADO`. Ao sair o último aceite: gatilho verdadeiro → `ABERTA` com `janelaEncerraEm = null` e `correlationId = null`; falso → `ENCERRADA`. (DG-18) | Sair de S1 com gatilho verdadeiro → `ABERTA`. |
 | RN-20 | Depois de T1 não há entrada, alteração nem saída: o lote fica fixo. (DG-14) | API-11 em S1 `CONVERTIDA` → 409. |
@@ -1768,7 +1771,7 @@ Cenário: Exceção inesperada do repositório
 | RN-32 | Mensagem consumida inválida (§7.3, RN-03) não altera estado e é publicada em `mercado.dlt` na hora, com `error` `"EVENTO_INVALIDO"`, `failedAtAttempt` 1 e chave conforme §7.4. Não é registrada como processada. Aqui o handler não propaga exceção. | Envelope sem `payload` → DLT com chave DEM-A. |
 | RN-33 | `executar_prazos` processa, cada um numa transação própria e com `bloquear_produto`, os itens de `listar_janelas_vencidas(agora, 100)` (RN-21 a) e de `listar_demandas_vencidas(agora, 100)` (RN-10), verificando de novo a condição antes de agir. Chamar duas vezes no mesmo instante não repete efeitos. Devolve quantos registros mudaram (sugestões fechadas e demandas marcadas com prazo vencido). | Segunda chamada às 13:00 → 0. |
 | RN-34 | Requisição rejeitada (qualquer 4xx ou 5xx) não altera estado, não memoriza idempotência e não publica evento. | Direta com 422 → `emNegociacao` igual. |
-| RN-35 | Compra imediata: `compraImediata` (API-07, opcional, ausente = `false`) é gravado na negociação e repassado no `modo_negociacao_definido`; no leilão é sempre `false`. Não muda as validações da RN-14, o saldo (RN-15) nem a aplicação do `negociacao_fechada` (RN-25 a RN-27). Quem encerra é a Negociação: com a reserva confirmada, fecha a direta como `ENCERRADO` pelo preço da oferta e publica o `negociacao_fechada` de sempre; com a reserva recusada, `RECUSADO`. Este serviço não acompanha a reserva. (DG-58) | DEM-A + OF-X 10.00 com `compraImediata` true → 201 e evento com `compraImediata` true. |
+| RN-35 | Compra imediata: `compraImediata` (API-07, opcional, ausente = `false`) é gravado na negociação e repassado no `modo_negociacao_definido`; no leilão é sempre `false`. Não muda as validações da RN-14, o saldo (RN-15) nem a aplicação do `negociacao_fechada` (RN-25 a RN-27). Quem encerra é a Negociação: com a reserva confirmada, fecha a direta como `ENCERRADO` pelo preço da oferta e publica o `negociacao_fechada` de sempre; com a reserva recusada, `RECUSADO`. Este serviço não acompanha a reserva. (DG-58) | DEM-A + OF-X 10 com `compraImediata` true → 201 e evento com `compraImediata` true. |
 
 ## 10. Catálogo de erros
 
@@ -1951,7 +1954,7 @@ Decisões do autor (Brunno Alexcson), tomadas a partir das respostas do professo
 | DG-52 | Decisão | Abertura da direta | O Mercado valida aptidão e saldo da demanda e publica `modo_negociacao_definido`; a Negociação abre a direta com o mesmo `negociacaoId` e publica `pedido_temporario_solicitado`, como no leilão. O pedido nasce sem comprador e o destino vem depois (DG-28). ↻ O comprador abre a direta na Negociação por HTTP (D16 da ESP-NEG-001). Status Report: sim. |
 | DG-53 | Decisão | Fechamento republicado | Só o primeiro `negociacao_fechada` de cada `negociacaoId` é aplicado. Se o Pedidos mandar o fechamento para a DLT e a Negociação republicar corrigido com outro `eventId`, o Mercado ignora a correção (RN-25); é um caso de erro raro, aceito na v1. ↻ Reprocessar o fechamento quando as quantidades mudarem, desfazendo o abatimento anterior (exige guardar o abatido por demanda). Status Report: não. |
 | DG-54 | Decisão | Auto-negociação por grupo econômico | Na v1 o conflito de interesse compara só a empresa (`tenant_id`, RN-14, RN-28); o `grupoId` que o Fornecimento passou a enviar no `fornecimento_criado` (issue #35) é aceito e ignorado. ↻ Comparar o `group_id` do token com o `grupoId` da oferta (exige guardar o `grupoId` na cópia da oferta). Status Report: opcional. |
-| DG-55 | Decisão | Tamanho dos IDs de negócio | `produtoId`, `fornecimentoId`, `fornecedorId`, `compradorId`, `demandaId` e `ocorrenciaId` têm de 1 a 64 caracteres, na API, nos eventos consumidos e nos publicados, como na Negociação, no Pedidos, no Fornecimento e no kit da Infra (`database/01-init.sql`, `VARCHAR(64)`). Evento consumido com ID maior vai para `mercado.dlt`. O envelope (`correlationId`, `aggregateId`) continua com até 128. Fecha a INT-NEG-12 da ESP-NEG-001. ↻ Aceitar até 128 exigiria alterar as colunas de ID da Negociação e do Pedidos. |
+| DG-55 | Decisão | Tamanho dos IDs de negócio | `produtoId`, `fornecimentoId`, `fornecedorId`, `compradorId`, `demandaId` e `ocorrenciaId` têm de 1 a 64 caracteres, na API, nos eventos consumidos e nos publicados, como na Negociação, no Pedidos, no Fornecimento e no kit da Infra (`database/01-init.sql`, `VARCHAR(64)`). Evento consumido com ID maior vai para `mercado.dlt`. O envelope (`correlationId`, `aggregateId`) continua com até 128. Fecha a INT-NEG-12 da ESP-NEG-001. ↻ Aceitar até 128 exigiria alterar as colunas de ID da Negociação e do Pedidos. **Substituída pela DG-71 (2026-12-05):** os IDs de negócio passam a ser UUID. |
 | DG-56 | Decisão | Tabelas de exemplo do kit | O `database/01-init.sql` do kit cria `mercado.match`, `mercado.modo_negociacao` e `mercado.processed_events`, sem dados e num formato diferente do §6.1. A migração 0001 do Mercado começa com `DROP TABLE IF EXISTS` dessas três tabelas e cria as suas; a Infra foi avisada para retirá-las do `01-init.sql` (issue #6 do kit). Desde 01/12, o RDS é criado pelo SQL do grupo de Banco de Dados, sem essas tabelas, e o DDL do Mercado enviado ao grupo não tem esses `DROP` (INT-MRC-06). O dono do schema (`portal_ddl`) pode apagá-las. ↻ Usar outro nome para `processed_events` e conviver com as tabelas do kit. |
 | DG-57 | Decisão | Banco indisponível no consumo | Como no Pedidos (ESP-PED-001, RN-26): o handler propaga `RepositorioIndisponivel` e o adaptador reentrega a mensagem a cada 5 s, sem limite e sem DLT; só falhas de outro tipo vão para a `mercado.dlt` depois de 3 execuções (RN-31). ↻ Tratar como as demais falhas (3 execuções e DLT), o que perde a mensagem se o banco ficar fora do ar por mais de 3 s. |
 | DG-58 | Decisão | Compra imediata | Para comprar pelo preço do anúncio sem negociar, a API-07 aceita `compraImediata` e o repassa no `modo_negociacao_definido`; a Negociação encerra a direta sozinha quando a reserva é confirmada (RN-35). É o mesmo tópico e o mesmo evento, com um campo opcional a mais: o schema da Negociação aceita campos extras no payload e o `CONTRACTS.md` do kit só define o envelope, então nada muda para Infra, Pedidos e Fornecimento. Descartadas: o front chamar a abertura e o aceite em sequência (a direta abre de forma assíncrona e o aceite exige a reserva confirmada, o que obriga o front a repetir consultas e deixa estoque e saldo presos por até 48 h se a segunda chamada não acontecer); um fluxo de compra separado da negociação (tópico novo, consumidor novo no Pedidos e a mesma reserva feita de novo). ↻ Fluxo de compra separado. |
@@ -1967,6 +1970,7 @@ Decisões do autor (Brunno Alexcson), tomadas a partir das respostas do professo
 | DG-68 | Decisão | Concorrência entre réplicas na cópia de produtos e nas demandas | `produto_cadastrado` e `produto_atualizado` comparam o instante depois de `bloquear_produto`, para um evento antigo não sobrescrever um mais novo gravado pela outra réplica (RN-02). Criação e cancelamento de demandas e modelos recorrentes bloqueiam o ID com `bloquear_id_demanda` antes dos produtos e conferem modelo cancelado e cancelamento antecipado depois do bloqueio, para uma ocorrência ou demanda não ficar aberta quando o cancelamento chega ao mesmo tempo (RN-08, RN-09). |
 | DG-69 | Decisão | Instante e unidade depois do bloqueio | Com duas réplicas, uma operação pode esperar o bloqueio enquanto a outra muda o produto ou o relógio passa do prazo. Por isso `agora` é lido de novo depois de cada bloqueio, inclusive o da chave de idempotência (os prazos da janela de adesão, da demanda e das 24 h da RN-30 usam esse valor) e a unidade da RN-03 é comparada com o produto já bloqueado. Ex.: aceite que começa às 12:59:59.999 e obtém o bloqueio às 13:00:01, numa janela que encerra às 13:00 → `409 SUGESTAO_ENCERRADA`. ↻ Usar o instante de chegada da requisição ou do evento. |
 | DG-70 | Decisão | Duração escolhida pelo fornecedor | Pedido do professor em 27/11 (PROF-13). O aceite que abre a janela de adesão pode trazer `duracaoLeilaoHoras` (inteiro em horas, a partir de 1, sem máximo de negócio); sem ele, vale `LEILAO_DURACAO_HORAS` (24 h). Os aceites seguintes não mudam a duração: os demais fornecedores veem a duração na sugestão antes de aderir. T2 = T1 + duração. Nenhum contrato muda: a Negociação já usa o `encerraEm` do `leilao_iniciado`. ↻ Duração por data e hora de término; menor ou maior duração entre os aceites. |
+| DG-71 | Decisão | Quantidades inteiras e IDs UUID (modelo do `public` do BDSD) | O grupo de Banco de Dados definiu o modelo único do `public` (DR-BD-002, ordem do professor de seguir o que o grupo de Banco definir): quantidades em `INT` (`fornecimento.quantidade_disponivel`, `demanda.quantidade_desejada`, `pedido.quantidade`) e chaves `UUID`. O Mercado passa a aceitar só quantidade inteira, de 1 (ou 0 no disponível) até `2147483647`, na API e nos eventos consumidos (`60.00` vale 60; `60.5` é inválida), e publica quantidades como inteiros JSON. Assim nenhuma negociação aberta pelo Mercado gera pedido com quantidade fracionada, que o Fornecimento manda para a `fornecimentos.dlt` (contrato v2.8, issue #52 deste repositório). Os IDs de negócio e o `tenant_id` do token passam a ser UUID; o serviço compara, grava e publica em minúsculas. Fornecimento e Produtos e Compra e Demanda já geram UUID e quantidade inteira nos serviços. As tabelas do Mercado não mudam nesta decisão: a adequação ao banco do BDSD é outra etapa. Substitui a DG-55 e a regra de 2 casas para quantidades. ↻ Manter 2 casas e arredondar ao gravar no `public`, o que perderia quantidade. |
 | PR-01 | Premissa | Intervalo entre T1 e a reserva | Em T1 a separação local é liberada; até chegar o `estoque_atualizado` da reserva do pedido temporário, a quantidade do lote volta a contar como disponível livre. Uma direta aberta nesse intervalo pode tomar o estoque; nesse caso a reserva do item é recusada e a Negociação o retira do lote antes do primeiro lance (DG-51). Nenhuma venda acontece sem reserva; o efeito possível é um lote menor que o aceito. |
 | PR-02 | Premissa | Fim do leilão | Este serviço não acompanha T2; a negociação só muda com o `negociacao_fechada`. |
 | PR-03 | Premissa | Ordem entre tópicos | Demanda ou oferta podem chegar antes do produto; o balanço usa o `produtoId` e a unidade do evento até o produto chegar (RN-03). |
@@ -2003,9 +2007,9 @@ Decisões do autor (Brunno Alexcson), tomadas a partir das respostas do professo
 | Data/hora sem fuso horário | Na API e no consumo: inválida. `clock.now()` sem fuso: tratar como UTC. |
 | Falha da porta de publicação / banco | Banco: `RepositorioIndisponivel` → 503 na API; no consumo, o handler propaga e a mensagem é reentregue a cada 5 s, sem DLT (RN-31). Outra exceção → 500 na API; no consumo, 3 execuções e DLT. `publish` dentro da transação: no adaptador real é a gravação na outbox, que falha junto com a transação; falhas do envio ao broker ficam com o publicador da outbox (§5.1). Falha ao publicar na DLT no adaptador real: o offset não é confirmado e a mensagem é reprocessada. |
 | Rotas e métodos fora do contrato | Resposta padrão do framework (§10). |
-| Número com mais de 2 casas ou como string | `422 VALIDACAO_INVALIDA` na API; mensagem inválida no consumo. |
+| Valor com mais de 2 casas, quantidade que não é inteira ou número como string | `422 VALIDACAO_INVALIDA` na API; mensagem inválida no consumo (DG-71). |
 | Evento com instante igual ao gravado | Ignorado (RN-01, RN-02). |
-| Disponível menor que a quantidade comprometida (oferta encerrada durante a formação) | Disponível livre fica em 0.00 (RN-04); em T1 o item usa `min(aceite, disponível)` e sai se der 0 (RN-21). |
+| Disponível menor que a quantidade comprometida (oferta encerrada durante a formação) | Disponível livre fica em 0 (RN-04); em T1 o item usa `min(aceite, disponível)` e sai se der 0 (RN-21). |
 | `duracaoLeilaoHoras` num aceite que não abre a janela | Ignorado: vale a duração do aceite que abriu a janela; a resposta mostra a duração em vigor (RN-18, DG-70). |
 | Aceite e mudança de balanço ao mesmo tempo | Serializados por `bloquear_produto`; vale a ordem de entrada na transação (RN-06). |
 | `negociacao_fechada` de negociação desconhecida ou encerrada | Ignorado, sem DLT (RN-25). |
@@ -2014,10 +2018,10 @@ Decisões do autor (Brunno Alexcson), tomadas a partir das respostas do professo
 | Direta com `valorItem` 0.00 ou acima do limite | `422 VALIDACAO_INVALIDA`, sem efeito (RN-14). |
 | Ocorrência recorrente antes do modelo e do cancelamento | O cancelamento do modelo desconhecido cancela as ocorrências `AGUARDANDO` e as seguintes são ignoradas (RN-08, RN-09). |
 | Segundo `demanda_cancelada` para o mesmo ID ainda desconhecido | Vale o primeiro cancelamento antecipado; o segundo é ignorado, sem DLT (RN-09). |
-| Token com `tenant_id` que não é texto, só com espaços ou com mais de 64 caracteres; `active_scope` desconhecido; `sub` só com espaços | `403 CONTEXTO_NAO_SELECIONADO`; `403 ACESSO_NEGADO`; `401 TOKEN_INVALIDO` (§7.1). |
+| Token com `tenant_id` que não é UUID (inclusive vazio ou só com espaços); `active_scope` desconhecido; `sub` só com espaços | `403 CONTEXTO_NAO_SELECIONADO`; `403 ACESSO_NEGADO`; `401 TOKEN_INVALIDO` (§7.1). |
 | Idempotência: números iguais com outra grafia, UUID em maiúsculas, chave fora de `POST` | O hash é do JSON normalizado (`30`, `30.0` e `30.00` são o mesmo corpo); o caminho canônico usa o UUID em minúsculas; `Idempotency-Key` é ignorado em `PUT` e `DELETE` (RN-30). |
 | Parâmetro de query desconhecido | Ignorado (§7.2). |
-| Número JSON | Lido como `Decimal` (`parse_float=Decimal`), nunca como `float`. Zeros à direita não contam como casas: `30.000` vale como 2 casas; `0.001` e número em string são inválidos. |
+| Número JSON | Lido como `Decimal` (`parse_float=Decimal`), nunca como `float`. Zeros à direita não contam como casas: `30.000` vale como 2 casas e, numa quantidade, como inteiro (30); `0.001`, quantidade `30.5` e número em string são inválidos. |
 | Campo opcional do schema presente na mensagem consumida | É validado: fora do domínio (ex.: `operacao: "VENDA"` no `estoque_atualizado`; `motivo` inválido no `demanda_cancelada`) → mensagem inválida (RN-32). |
 | ID de demanda igual ao de um modelo recorrente (ou o contrário) | Demandas e modelos usam o mesmo espaço de IDs; ID já usado por um ou outro → ignorado, sem DLT (RN-08, RN-09). |
 | Modelo recorrente de produto ainda desconhecido | O modelo não bloqueia nem recalcula o produto e não o torna conhecido para a API-04 (RN-06). |
@@ -2081,3 +2085,4 @@ Pré-conferência do autor antes do gate G1; o QA confirma ou desmarca cada item
 | 0.15 | 2026-11-30 | Brunno Alexcson | Observabilidade do guia do kit (`docs/GUIA-OBSERVABILIDADE-GRUPOS.md`): métricas HTTP com os nomes e rótulos `http_requests_total` e `http_request_duration_seconds` (RNF-31); `correlationId` da requisição em toda linha de log dela (RNF-27); OpenTelemetry com exportação OTLP e `traceparent` só no cabeçalho Kafka, gravado na outbox (RNF-32; §5 e §5.1, migração `0003`). Sem mudança de regra de negócio, rota, contrato de API ou envelope de evento. |
 | 0.16 | 2026-12-02 | Brunno Alexcson | Dependências externas atualizadas: INT-MRC-03 passa à issue #9 do kit, que substitui a #6, com o que falta conferido em `e36991a` (`demanda_cancelada`, combinado com o Compra e Demanda na issue #2 deles, e os consumidores de `lance_realizado` e `negociacao_fechada` no `CONTRACTS.md`); INT-MRC-06 pedida na issue #4 do BDSD, com o DDL idempotente do schema `mercado` testado no PostgreSQL 17.6; DG-41 e DG-56 atualizadas; §5 e §5.1 registram que, na AWS, o DDL é aplicado pelo grupo de Banco de Dados; §7.3 e §13.2 ajustados. Sem mudança de regra de negócio, rota, contrato de API ou evento. |
 | 0.17 | 2026-12-05 | Brunno Alexcson | Segurança do Kafka (RNF-20 do kit), para o cluster Redpanda com TLS e SASL/SCRAM-SHA-256 da Infra: `KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` e `KAFKA_SSL_CAFILE` no §5, com `PLAINTEXT` como padrão; produtor e consumidor com as mesmas opções; configuração incompleta impede a subida, sem expor a senha. Nenhuma regra de negócio, rota ou contrato muda |
+| 0.18 | 2026-12-05 | Brunno Alexcson | DG-71, para seguir o modelo do `public` do BDSD: quantidades inteiras até `2147483647` na API, no consumo e na saída (glossário, §7.2, §7.3, §7.4, RN-05, RN-15, RN-17, exemplos e massa de teste do §8.0); IDs de negócio e `tenant_id` em UUID, comparados e publicados em minúsculas (glossário, §6.1, §7.1, §7.2, §7.3, §7.4 e §13.1), no lugar da DG-55. CA-27, CA-28 e CA-36 passam a usar quantidades inteiras; na CA-32, a quantidade fracionada dá `422`, e o `valorItem` fora do intervalo é provado com preço alto. Schemas e exemplos de `docs/mercado/contratos/` com `format: uuid` e quantidades `integer`. Nenhuma tabela do Mercado muda. |

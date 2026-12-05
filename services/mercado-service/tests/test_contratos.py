@@ -66,13 +66,17 @@ def test_recusa_float_mesmo_com_valor_valido():
     ("payload.quantidade", "50.00", None),
     ("payload.quantidade", True, None),
     ("payload.quantidade", D("0.001"), None),
+    ("payload.quantidade", D("12.5"), None),
     ("payload.quantidade", D("0"), None),
-    ("payload.quantidade", D("10000000000.00"), None),
+    ("payload.quantidade", D("2147483648"), None),
     ("payload.quantidade", float("nan"), None),
     ("payload.precoMaximo", D("0"), None),
     ("payload.precoMaximo", D("100000000000000.00"), None),
     ("payload.demandaId", "   ", None),
     ("payload.demandaId", "x" * 65, None),
+    ("payload.demandaId", "dem-130", None),
+    ("payload.produtoId", "35000000-0000-4000-8000-00000000000", None),
+    ("payload.compradorId", "emp-12", None),
     ("payload.compradorId", 7, None),
     ("payload.unidade", "ton", None),
     ("payload.tipo", "AVULSA", None),
@@ -105,9 +109,19 @@ def test_envelope_com_campo_extra_ou_mensagem_que_nao_e_objeto():
         validar_evento("demanda_criada", ["não", "é", "objeto"])
 
 
+def test_ids_em_maiusculas_sao_guardados_em_minusculas():
+    """DG-71: IDs de negócio são UUID; a comparação e a gravação usam minúsculas."""
+    mensagem = com(demanda_valida(), "payload.demandaId", "36000000-0000-4000-8000-0000000000AB")
+    mensagem = com(mensagem, "payload.compradorId", "30000000-0000-4000-8000-00000000000A")
+    evento = validar_evento("demanda_criada", mensagem)
+    assert (evento.payload["demandaId"], evento.payload["compradorId"]) == (
+        "36000000-0000-4000-8000-0000000000ab", "30000000-0000-4000-8000-00000000000a")
+
+
 def test_campos_adicionais_do_payload_sao_ignorados():
     mensagem = envelope("fornecimento_criado", {
-        "fornecimentoId": OF_X, "fornecedorId": "f", "produtoId": P, "unidade": "TON", "preco": D("8.00"),
+        "fornecimentoId": OF_X, "fornecedorId": "30000000-0000-4000-8000-000000000002", "produtoId": P,
+        "unidade": "TON", "preco": D("8.00"),
         "quantidadeDisponivel": D("60.00"), "grupoId": "grupo-1", "criadoEm": "2026-11-20T11:40:00.000Z",
     }, agregado=OF_X)
     assert validar_evento("fornecimento_criado", mensagem).payload["origem"] is None
@@ -121,12 +135,14 @@ def test_negociacao_fechada_exige_uuid_e_alocacoes_validas():
     }, agregado="31000000-0000-4000-8000-000000000002")
     assert validar_evento("negociacao_fechada", base).payload["alocacoes"][0]["quantidade"] == D("1.00")
     for caminho, valor in (("payload.negociacaoId", "neg-1"), ("payload.status", "CANCELADO"),
-                           ("payload.alocacoes", {}), ("payload.demandaId", "")):
+                           ("payload.alocacoes", {}), ("payload.demandaId", ""), ("payload.demandaId", "dem-1"),
+                           ("payload.compradorId", "emp-1")):
         with pytest.raises(EventoInvalido):
             validar_evento("negociacao_fechada", com(base, caminho, valor))
-    with pytest.raises(EventoInvalido):
-        validar_evento("negociacao_fechada", com(base, "payload.alocacoes", [{"fornecimentoId": OF_X,
-                                                                             "quantidade": D("0")}]))
+    for alocacao in ({"fornecimentoId": OF_X, "quantidade": D("0")}, {"fornecimentoId": OF_X, "quantidade": D("1.5")},
+                     {"fornecimentoId": "oferta-x", "quantidade": D("1")}):
+        with pytest.raises(EventoInvalido):
+            validar_evento("negociacao_fechada", com(base, "payload.alocacoes", [alocacao]))
 
 
 def test_estoque_valida_campos_opcionais_do_schema():
@@ -136,8 +152,11 @@ def test_estoque_valida_campos_opcionais_do_schema():
     assert validar_evento("estoque_atualizado", base).payload["quantidadeDisponivel"] == D("0.00")
     with pytest.raises(EventoInvalido):
         validar_evento("estoque_atualizado", com(base, "payload.operacao", "VENDA"))
+    for quantidade in (D("-1"), D("0.5")):
+        with pytest.raises(EventoInvalido):
+            validar_evento("estoque_atualizado", com(base, "payload.quantidadeDisponivel", quantidade))
     with pytest.raises(EventoInvalido):
-        validar_evento("estoque_atualizado", com(base, "payload.quantidadeDisponivel", D("-1")))
+        validar_evento("estoque_atualizado", com(base, "payload.produtoId", "p1"))
 
 
 def test_chave_da_dlt():

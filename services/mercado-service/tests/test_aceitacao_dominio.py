@@ -338,7 +338,7 @@ def test_ca26_evento_igual_ao_exemplo_e_valido_contra_o_schema(amb):
 def test_ca27_negociacoes_simultaneas_limitadas_ao_saldo(amb):
     amb.cenario_s()
     amb.direta(COMP_A, DEM_A, OF_Y, "30.00", hora="12:05")
-    assert erro(amb.direta, COMP_A, DEM_A, OF_X, "20.01") == "QUANTIDADE_ACIMA_DO_SALDO"
+    assert erro(amb.direta, COMP_A, DEM_A, OF_X, "21") == "QUANTIDADE_ACIMA_DO_SALDO"
     amb.direta(COMP_A, DEM_A, OF_X, "20.00")
     assert (demanda(amb)["emNegociacao"], demanda(amb)["saldoNegociavel"]) == (D("50.00"), D("0.00"))
     assert erro(amb.direta, COMP_A, DEM_A, OF_Y, "1.00") == "NEGOCIACAO_JA_ABERTA"
@@ -348,7 +348,7 @@ def test_ca28_preco_acima_do_maximo_e_quantidade_acima_do_disponivel(amb):
     amb.cenario_e()
     amb.atualizar_oferta(OF_X, "12:01", preco="9.50")
     assert erro(amb.direta, COMP_A, DEM_A, OF_X, "10.00") == "PRECO_ACIMA_DO_MAXIMO"
-    assert erro(amb.direta, COMP_B, DEM_B, OF_Y, "40.01") == "QUANTIDADE_INDISPONIVEL"
+    assert erro(amb.direta, COMP_B, DEM_B, OF_Y, "41") == "QUANTIDADE_INDISPONIVEL"
 
 
 def test_ca29_empresa_nao_negocia_com_oferta_propria(amb):
@@ -372,13 +372,14 @@ def test_ca31_demanda_de_outra_empresa_ou_encerrada(amb):
     assert erro(amb.direta, COMP_A, DEM_A, OF_Y, "1.00") == "DEMANDA_ENCERRADA"
 
 
-def test_ca32_valor_do_item_zerado_e_rejeitado_sem_efeito(amb):
-    amb.cenario_s()
-    amb.atualizar_oferta(OF_Y, "12:01", preco="0.01")
+def test_ca32_valor_do_item_fora_do_intervalo_e_rejeitado_sem_efeito(amb):
+    """Com quantidade inteira (DG-71), o `valorItem` só sai do intervalo pelo limite superior (RN-14)."""
+    amb.cenario_e()
+    amb.atualizar_oferta(OF_Y, "12:01", preco="3000000000000.00")
     antes = len(amb.publicados())
-    assert erro(amb.direta, COMP_A, DEM_A, OF_Y, "0.01") == "VALIDACAO_INVALIDA"
+    assert erro(amb.direta, COMP_B, DEM_B, OF_Y, "40") == "VALIDACAO_INVALIDA"
     assert len(amb.publicados()) == antes
-    assert demanda(amb)["emNegociacao"] == D("0.00")
+    assert amb.mercado.demanda(COMP_B, DEM_B)["emNegociacao"] == 0
 
 
 def test_ca33_compra_imediata(amb):
@@ -446,7 +447,7 @@ def test_ca36_oferta_de_outra_empresa_outro_produto_repetida_ou_acima_do_disponi
     assert erro(amb.aceitar, FORN_Y, s1, OF_X, "10.00") == "OFERTA_DE_OUTRA_EMPRESA"
     assert erro(amb.aceitar, FORN_Z, s1, OF_Q, "1.00") == "PRODUTO_DIFERENTE"
     assert erro(amb.aceitar, FORN_X, s1, OF_X, "1.00") == "ACEITE_JA_REGISTRADO"
-    assert erro(amb.aceitar, FORN_Y, s1, OF_Y, "40.01") == "QUANTIDADE_INDISPONIVEL"
+    assert erro(amb.aceitar, FORN_Y, s1, OF_Y, "41") == "QUANTIDADE_INDISPONIVEL"
     assert erro(amb.alterar, FORN_Y, s1, OF_Y, "1.00") == "ACEITE_NAO_ENCONTRADO"
 
 

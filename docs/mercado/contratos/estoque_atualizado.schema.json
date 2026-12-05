@@ -55,18 +55,15 @@
       "properties": {
         "fornecimentoId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "produtoId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "fornecedorId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "operacao": {
           "enum": [
@@ -78,8 +75,9 @@
           ]
         },
         "quantidadeDisponivel": {
-          "type": "number",
-          "minimum": 0
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "atualizadoEm": {
           "type": "string",

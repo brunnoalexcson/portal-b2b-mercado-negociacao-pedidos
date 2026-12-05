@@ -18,7 +18,7 @@
         "fornecimentoId": "34000000-0000-4000-8000-000000000001",
         "fornecedorId": "30000000-0000-4000-8000-000000000002",
         "pedidoId": "32000000-0000-4000-8000-000000000011",
-        "quantidade": 60.00,
+        "quantidade": 60,
         "valorUnitario": 9.23,
         "valorTotal": 553.86
       },
@@ -26,7 +26,7 @@
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "30000000-0000-4000-8000-000000000003",
         "pedidoId": "32000000-0000-4000-8000-000000000012",
-        "quantidade": 40.00,
+        "quantidade": 40,
         "valorUnitario": 8.65,
         "valorTotal": 346.14
       }

@@ -12,14 +12,14 @@
     "compraImediata": false,
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidadeTotal": 30.00,
+    "quantidadeTotal": 30,
     "valorReferencia": 225.00,
     "demandas": [
       {
         "demandaId": "36000000-0000-4000-8000-000000000001",
         "demandaOrigemId": null,
         "compradorId": "30000000-0000-4000-8000-000000000001",
-        "quantidade": 30.00,
+        "quantidade": 30,
         "precoMaximo": 9.00,
         "destino": {
           "cidade": "Anápolis",
@@ -32,7 +32,7 @@
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "30000000-0000-4000-8000-000000000003",
-        "quantidade": 30.00,
+        "quantidade": 30,
         "precoUnitario": 7.50,
         "valorItem": 225.00,
         "participacao": 1.0000,

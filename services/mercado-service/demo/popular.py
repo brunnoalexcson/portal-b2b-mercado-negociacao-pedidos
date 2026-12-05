@@ -20,18 +20,25 @@ IDENTITY = os.getenv("MERCADO_IDENTITY_URL", "http://identity:8000")
 KAFKA = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "broker:9092")
 D = Decimal
 
-SUFIXO = uuid4().hex[:6]
+SUFIXO = uuid4().hex[:12]
+
+
+def uid(tipo: str) -> str:
+    """UUID da execução (DG-71): o tipo nos 8 primeiros dígitos e o sufixo da execução nos 12 últimos."""
+    return f"{tipo}-0000-4000-8000-{SUFIXO}"
+
+
 EMPRESAS = {
-    "Comprador A": (f"comprador-a-{SUFIXO}", "BUYER"),
-    "Comprador B": (f"comprador-b-{SUFIXO}", "BUYER"),
-    "Fornecedor X": (f"fornecedor-x-{SUFIXO}", "SUPPLIER"),
-    "Fornecedor Y": (f"fornecedor-y-{SUFIXO}", "SUPPLIER"),
+    "Comprador A": (uid("30000001"), "BUYER"),
+    "Comprador B": (uid("30000004"), "BUYER"),
+    "Fornecedor X": (uid("30000002"), "SUPPLIER"),
+    "Fornecedor Y": (uid("30000003"), "SUPPLIER"),
 }
 COMP_A, COMP_B = EMPRESAS["Comprador A"][0], EMPRESAS["Comprador B"][0]
 FORN_X, FORN_Y = EMPRESAS["Fornecedor X"][0], EMPRESAS["Fornecedor Y"][0]
-PRODUTO = f"milho-{SUFIXO}"
-OFERTA_X, OFERTA_Y = f"oferta-x-{SUFIXO}", f"oferta-y-{SUFIXO}"
-DEMANDA_A, DEMANDA_B = f"demanda-a-{SUFIXO}", f"demanda-b-{SUFIXO}"
+PRODUTO = uid("35000001")
+OFERTA_X, OFERTA_Y = uid("34000001"), uid("34000002")
+DEMANDA_A, DEMANDA_B = uid("36000001"), uid("36000002")
 
 
 def agora() -> str:
@@ -61,10 +68,10 @@ def demanda(demanda_id, comprador, quantidade, preco_maximo, cidade):
 EVENTOS = [
     evento("produto_cadastrado", "produtos-service", PRODUTO, {
         "produtoId": PRODUTO, "nome": "Milho em grão", "unidade": "TON", "cadastradoEm": agora()}),
-    oferta(OFERTA_X, FORN_X, "8.00", "60.00", "Rio Verde"),
-    oferta(OFERTA_Y, FORN_Y, "7.50", "40.00", "Jataí"),
-    demanda(DEMANDA_A, COMP_A, "50.00", "9.00", "Anápolis"),
-    demanda(DEMANDA_B, COMP_B, "80.00", None, "Goiânia"),
+    oferta(OFERTA_X, FORN_X, "8.00", "60", "Rio Verde"),
+    oferta(OFERTA_Y, FORN_Y, "7.50", "40", "Jataí"),
+    demanda(DEMANDA_A, COMP_A, "50", "9.00", "Anápolis"),
+    demanda(DEMANDA_B, COMP_B, "80", None, "Goiânia"),
 ]
 
 
@@ -114,10 +121,10 @@ def main():
     linha = "=" * 78
     print(f"\n{linha}\nCENÁRIO DA DEMONSTRAÇÃO (sufixo {SUFIXO})\n{linha}")
     print(f"Produto ............ {PRODUTO}  (Milho em grão, TON)")
-    print(f"Oferta X ........... {OFERTA_X}  ({FORN_X}, 8.00 x 60.00, Rio Verde/GO)")
-    print(f"Oferta Y ........... {OFERTA_Y}  ({FORN_Y}, 7.50 x 40.00, Jataí/GO)")
-    print(f"Demanda A .......... {DEMANDA_A}  ({COMP_A}, 50.00, máximo 9.00)")
-    print(f"Demanda B .......... {DEMANDA_B}  ({COMP_B}, 80.00, sem máximo)")
+    print(f"Oferta X ........... {OFERTA_X}  ({FORN_X}, 8.00 x 60, Rio Verde/GO)")
+    print(f"Oferta Y ........... {OFERTA_Y}  ({FORN_Y}, 7.50 x 40, Jataí/GO)")
+    print(f"Demanda A .......... {DEMANDA_A}  ({COMP_A}, 50, máximo 9.00)")
+    print(f"Demanda B .......... {DEMANDA_B}  ({COMP_B}, 80, sem máximo)")
     print(f"Balanço ............ oferta {balanco['ofertaTotal']} x demanda {balanco['demandaTotal']} "
           f"-> {balanco['situacao']}")
     print(f"Sugestão de leilão . {balanco['sugestaoId']}")

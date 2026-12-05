@@ -20,12 +20,16 @@ API = os.getenv("MERCADO_API_URL", "http://gateway:8080")
 IDENTITY = os.getenv("MERCADO_IDENTITY_URL", "http://identity:8000")
 KAFKA = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "broker:9092")
 DSN = os.getenv("DATABASE_URL", "")
-RODADA = uuid4().hex[:8]
+RODADA = uuid4().hex[:12]
 D = Decimal
+TIPOS = {"comp-a": "30000001", "forn-x": "30000002", "forn-y": "30000003", "prd": "35000001",
+         "prd-lote": "35000002", "of-x": "34000001", "of-y": "34000002", "dem-a": "36000001",
+         "dem-b": "36000002", "dlt": "36000009"}
 
 
 def ident(prefixo):
-    return f"{prefixo}-{RODADA}"
+    """UUID da rodada (DG-71): o tipo nos 8 primeiros dígitos e a rodada nos 12 últimos."""
+    return f"{TIPOS[prefixo]}-0000-4000-8000-{RODADA}"
 
 
 COMPRADOR, FORN_X, FORN_Y = ident("comp-a"), ident("forn-x"), ident("forn-y")
@@ -141,15 +145,15 @@ def test_publico_e_autenticacao():
 
 
 def test_direta_ponta_a_ponta_com_entrega_repetida():
-    duplicada = demanda(DEMANDA, PRODUTO, "50.00", event_id=str(uuid4()))
-    publicar(produto(PRODUTO), oferta(OFERTA, FORN_X, PRODUTO, "7.50", "40.00"), *([duplicada] * 5))
-    esperar(lambda: balanco(PRODUTO).get("demandaTotal") == D("50.00"))
+    duplicada = demanda(DEMANDA, PRODUTO, "50", event_id=str(uuid4()))
+    publicar(produto(PRODUTO), oferta(OFERTA, FORN_X, PRODUTO, "7.50", "40"), *([duplicada] * 5))
+    esperar(lambda: balanco(PRODUTO).get("demandaTotal") == 50)
     with psycopg.connect(DSN) as conexao:
         assert conexao.execute("SELECT count(*) FROM mercado.processed_events WHERE event_id=%s",
                                (duplicada[2]["eventId"],)).fetchone()[0] == 1
         assert conexao.execute("SELECT count(*) FROM mercado.demanda WHERE demanda_id=%s",
                                (DEMANDA,)).fetchone()[0] == 1
-    corpo = {"demandaId": DEMANDA, "fornecimentoId": OFERTA, "quantidade": 30.00}
+    corpo = {"demandaId": DEMANDA, "fornecimentoId": OFERTA, "quantidade": 30}
     cabecalhos = {"X-Correlation-Id": f"direta-{RODADA}", "Idempotency-Key": f"k-{RODADA}"}
     resposta = chamar("POST", "/api/v1/mercado/negociacoes", COMPRADOR, "BUYER", json=corpo, headers=cabecalhos)
     assert resposta.status_code == 201, resposta.text
@@ -167,16 +171,16 @@ def test_direta_ponta_a_ponta_com_entrega_repetida():
     publicar(("negociacao_fechada", negociacao, envelope("negociacao_fechada", "negociacao-service", negociacao, {
         "negociacaoId": negociacao, "tipo": "VENDA_DIRETA", "status": "ENCERRADO", "compradorId": COMPRADOR,
         "demandaId": None, "produtoId": PRODUTO,
-        "alocacoes": [{"fornecimentoId": OFERTA, "quantidade": D("30.00")}]})))
+        "alocacoes": [{"fornecimentoId": OFERTA, "quantidade": 30}]})))
     esperar(lambda: loads(chamar("GET", f"/api/v1/mercado/demandas/{DEMANDA}", COMPRADOR, "BUYER").text)
-            ["saldo"] == D("20.00"))
+            ["saldo"] == 20)
     detalhe = chamar("GET", f"/api/v1/mercado/negociacoes/{negociacao}", FORN_X, "SUPPLIER").json()
     assert detalhe["situacao"] == "CONCLUIDA"
 
 
 def test_lote_fecha_e_publica_modo_e_leilao_iniciado():
-    publicar(produto(PRODUTO_LOTE), oferta(OFERTA_LOTE, FORN_Y, PRODUTO_LOTE, "5.00", "10.00"),
-             demanda(DEMANDA_LOTE, PRODUTO_LOTE, "20.00"))
+    publicar(produto(PRODUTO_LOTE), oferta(OFERTA_LOTE, FORN_Y, PRODUTO_LOTE, "5.00", "10"),
+             demanda(DEMANDA_LOTE, PRODUTO_LOTE, "20"))
     sugestao = esperar(lambda: balanco(PRODUTO_LOTE).get("sugestaoId"))
     itens = chamar("GET", "/api/v1/mercado/sugestoes-leilao?size=100", FORN_Y, "SUPPLIER").json()["items"]
     assert sugestao in [item["sugestaoId"] for item in itens]

@@ -55,13 +55,11 @@
       "properties": {
         "demandaId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "compradorId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "format": "uuid"
         },
         "motivo": {
           "type": [
