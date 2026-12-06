@@ -87,7 +87,7 @@ async def expurgar(app):
 def criar_app_real() -> FastAPI:
     # import aqui: create_app e os testes em memória não dependem de psycopg nem de aiokafka
     from app.adaptadores.jwks import ChavesJwks
-    from app.adaptadores.kafka import Kafka
+    from app.adaptadores.kafka import Kafka, opcoes_seguranca
     from app.adaptadores.postgres import Postgres
 
     saida = logging.StreamHandler(sys.stdout)
@@ -99,9 +99,10 @@ def criar_app_real() -> FastAPI:
     # o acesso é registrado pelo middleware HTTP, com o correlationId
     logging.getLogger("uvicorn.access").disabled = True
 
+    seguranca_kafka = opcoes_seguranca(os.environ)
     repositorio = Postgres(os.environ["DATABASE_URL"])
     event_bus = Kafka(repositorio, os.environ["KAFKA_BOOTSTRAP_SERVERS"],
-                      os.getenv("KAFKA_GROUP_ID", "negociacao-service-v1"))
+                      os.getenv("KAFKA_GROUP_ID", "negociacao-service-v1"), seguranca=seguranca_kafka)
     app = create_app(
         event_bus, RelogioSistema(), repositorio,
         # sem JWKS_URL (o docker-compose.aws.yml do kit não injeta), usa o Identity na rede interna da AWS
