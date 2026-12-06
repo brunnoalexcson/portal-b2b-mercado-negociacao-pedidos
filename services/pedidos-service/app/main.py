@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from fastapi import FastAPI
 
+from app.adaptadores.telemetria import SERVICO, correlacao_atual
 from app.contratos import CONSUMIDOS, instante_txt
 from app.http import configurar_http
 from app.portas import ChavesPublicas, Clock, EventBus, PedidosRepositorio
@@ -53,9 +54,10 @@ class LogJson(logging.Formatter):
     EXTRAS = ("correlationId", "eventId", "pedidoId", "negociacaoId", "codigo")
 
     def format(self, registro):
-        linha = {"instante": instante_txt(datetime.fromtimestamp(registro.created, timezone.utc)),
-                 "nivel": registro.levelname, "servico": "pedidos-service",
-                 "correlationId": getattr(registro, "correlationId", None), "mensagem": registro.getMessage()}
+        linha = {"timestamp": instante_txt(datetime.fromtimestamp(registro.created, timezone.utc)),
+                 "level": registro.levelname, "service": SERVICO,
+                 "correlationId": getattr(registro, "correlationId", None) or correlacao_atual(),
+                 "message": registro.getMessage()}
         for campo in self.EXTRAS[1:]:
             if getattr(registro, campo, None) is not None:
                 linha[campo] = getattr(registro, campo)
@@ -94,6 +96,7 @@ def criar_app_real() -> FastAPI:
     from app.adaptadores.jwks import ChavesJwks
     from app.adaptadores.kafka import KafkaEventBus, opcoes_seguranca
     from app.adaptadores.postgres import PostgresRepositorio
+    from app.adaptadores.telemetria import configurar_rastreamento
 
     configurar_logs()
     seguranca_kafka = opcoes_seguranca(os.environ)
@@ -104,6 +107,7 @@ def criar_app_real() -> FastAPI:
                         os.getenv("KAFKA_GROUP_ID", "pedidos-service-v1"), seguranca=seguranca_kafka)
     app = create_app(bus, RelogioSistema(), repositorio, ChavesJwks(os.getenv("JWKS_URL", JWKS_PADRAO)),
                      os.getenv("JWT_ISSUER", "identity-service"), os.getenv("JWT_AUDIENCE", "b2b-platform"))
+    configurar_rastreamento(app)
     bus.metricas = app.state.metricas
 
     @asynccontextmanager

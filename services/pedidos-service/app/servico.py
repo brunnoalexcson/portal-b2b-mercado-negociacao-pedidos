@@ -6,6 +6,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
 from app import contratos, dominio
+from app.adaptadores.telemetria import SERVICO
 from app.contratos import Invalido
 from app.jsonio import dumps
 from app.portas import RepositorioIndisponivel
@@ -34,9 +35,10 @@ class Metricas:
     def __init__(self):
         self.registry = CollectorRegistry()
         r = self.registry
-        self.http = Counter("pedidos_http_requisicoes_total", "Requisições HTTP", ["rota", "metodo", "status"],
-                            registry=r)
-        self.latencia = Histogram("pedidos_http_latencia_segundos", "Latência HTTP", ["rota", "metodo"], registry=r)
+        self.http = Counter("http_requests_total", "Total de requisicoes HTTP",
+                            ["service", "method", "path", "status_code"], registry=r)
+        self.latencia = Histogram("http_request_duration_seconds", "Latencia das requisicoes HTTP em segundos",
+                                  ["service", "method", "path"], registry=r)
         self.eventos = Counter("pedidos_eventos_consumidos_total", "Eventos consumidos", ["topico", "resultado"],
                                registry=r)
         self.pendencias = Gauge("pedidos_pendencias", "Solicitações pendentes", registry=r)

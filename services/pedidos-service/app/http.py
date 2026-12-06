@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 
 from app import contratos
+from app.adaptadores.telemetria import SERVICO, contexto_correlacao
 from app.contratos import Invalido
 from app.jsonio import dumps, loads
 from app.portas import RepositorioIndisponivel
@@ -201,21 +202,23 @@ def configurar_http(app: FastAPI):
         recebido = request.headers.get("X-Correlation-Id", "")
         request.state.correlacao = recebido if contratos.CORRELACAO_RE.fullmatch(recebido) else str(uuid4())
         inicio = time.perf_counter()
-        try:
-            resposta = await call_next(request)
-        except RepositorioIndisponivel:
-            resposta = problema(request, "DEPENDENCIA_INDISPONIVEL")
-        except Exception as exc:
-            log.error("Erro inesperado na API: %s", type(exc).__name__,
-                      extra={"correlationId": request.state.correlacao})
-            resposta = problema(request, "ERRO_INTERNO")
-        resposta.headers["X-Correlation-Id"] = request.state.correlacao
-        rota = request.scope.get("route")
-        nome = getattr(rota, "path", "desconhecida")
-        metricas = request.app.state.metricas
-        metricas.http.labels(nome, request.method, str(resposta.status_code)).inc()
-        metricas.latencia.labels(nome, request.method).observe(time.perf_counter() - inicio)
-        return resposta
+        with contexto_correlacao(request.state.correlacao):
+            try:
+                resposta = await call_next(request)
+            except RepositorioIndisponivel:
+                resposta = problema(request, "DEPENDENCIA_INDISPONIVEL")
+            except Exception as exc:
+                log.error("Erro inesperado na API: %s", type(exc).__name__,
+                          extra={"correlationId": request.state.correlacao})
+                resposta = problema(request, "ERRO_INTERNO")
+            resposta.headers["X-Correlation-Id"] = request.state.correlacao
+            rota = request.scope.get("route")
+            nome = getattr(rota, "path", None) or "unmatched"
+            metricas = request.app.state.metricas
+            if request.url.path != "/metrics":
+                metricas.http.labels(SERVICO, request.method, nome, str(resposta.status_code)).inc()
+                metricas.latencia.labels(SERVICO, request.method, nome).observe(time.perf_counter() - inicio)
+            return resposta
 
     @app.exception_handler(ErroHttp)
     async def erro_http(request, exc):

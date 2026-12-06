@@ -139,9 +139,9 @@ Antes da primeira inicialização, `migracoes/env.py` trava e inspeciona as tabe
 
 ## Deploy na AWS (ambiente de integração do kit)
 
-O workflow `.github/workflows/deploy-pedidos.yml`, na raiz do repositório do grupo, segue o modelo do kit. Ele constrói a imagem a partir de `services/pedidos-service` e publica em `app1` e `app2` a cada push na `main` que mexa nessa pasta. Também dá para rodar manualmente, em **Actions → Run workflow**.
+O workflow [`.github/workflows/deploy-pedidos.yml`](../../.github/workflows/deploy-pedidos.yml), na raiz do repositório do grupo, é a versão de Pedidos do template atual da Infra. Ele mantém os testes do cliente UX e do fluxo PostgreSQL + Redpanda antes de acessar a AWS, faz a varredura Trivy e publica sequencialmente em `app1` e `app2`, abortando se a primeira réplica não ficar saudável. O workflow roda na `main` quando os contratos compartilhados, a documentação de Pedidos, o serviço ou o próprio workflow mudam; também pode ser iniciado em **Actions → Run workflow**.
 
-O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DATABASE_URL` e `KAFKA_BOOTSTRAP_SERVERS`.
+O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta, incluindo `DATABASE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL` e `ENVIRONMENT`. O serviço expõe métricas Prometheus padronizadas em `/metrics` e envia traces ao ADOT Collector por OTLP. Em ambiente local, a ausência de `OTEL_EXPORTER_OTLP_ENDPOINT` desativa só a exportação.
 
 | Variável | Sem ela |
 |---|---|

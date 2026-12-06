@@ -690,7 +690,7 @@ def test_rnf04_aplicacoes_nao_compartilham_estado():
 def test_metricas_publicas(amb):
     amb.T()
     texto = amb.cliente.get("/metrics").text
-    assert "pedidos_eventos_consumidos_total" in texto and "pedidos_http_requisicoes_total" in texto
+    assert "pedidos_eventos_consumidos_total" in texto and "http_requests_total" in texto
 
 
 def test_chave_dlt_desconhecida_e_mensagem_nao_objeto(amb):

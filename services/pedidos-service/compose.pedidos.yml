@@ -10,6 +10,9 @@ x-pedidos: &pedidos
     JWT_ISSUER: ${JWT_ISSUER:-identity-service}
     JWT_AUDIENCE: ${JWT_AUDIENCE:-b2b-platform}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-pedidos-service}
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    ENVIRONMENT: ${ENVIRONMENT:-local}
   networks: [portal-net]
 
 services:

@@ -13,6 +13,8 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from aiokafka.errors import KafkaError
 
 from app.contratos import CONSUMIDOS, CORRELACAO_RE, PUBLICADOS, envelope
+from app.adaptadores.telemetria import (cabecalhos_kafka, contexto_correlacao, span_consumo,
+                                        traceparent_atual, traceparent_para_publicacao)
 from app.jsonio import dumps, loads
 from app.portas import RepositorioIndisponivel
 
@@ -82,7 +84,12 @@ class KafkaEventBus:
                 return
             pendentes.append(message)
             return
-        self.repo.gravar_outbox(topic, key, message)
+        interno = dict(message)
+        traceparent = traceparent_para_publicacao(topic)
+        if traceparent:
+            # Metadado só da outbox: removido antes do Kafka, mantendo o contrato de oito campos.
+            interno["_traceparent"] = traceparent
+        self.repo.gravar_outbox(topic, key, interno)
 
     def disponivel(self):
         return time.monotonic() - self._verificado_em < 8
@@ -140,6 +147,10 @@ class KafkaEventBus:
 
     async def _tratar(self, produtor, consumidor, mensagem):
         """Devolve False quando a mensagem deve ser reentregue (banco indisponível)."""
+        with span_consumo(mensagem.topic, mensagem.headers):
+            return await self._tratar_rastreado(produtor, consumidor, mensagem)
+
+    async def _tratar_rastreado(self, produtor, consumidor, mensagem):
         origem = f"{mensagem.topic}:{mensagem.partition}:{mensagem.offset}"
         try:
             chave = mensagem.key.decode("utf-8") if mensagem.key is not None else None
@@ -153,19 +164,22 @@ class KafkaEventBus:
                 "originalEvent": original_bruto(mensagem.value), "error": "EVENTO_INVALIDO",
                 "stackTrace": f"{type(exc).__name__}: conteúdo não é JSON UTF-8", "failedAtAttempt": 1},
                 str(uuid4()), datetime.now(timezone.utc))
-            await self._enviar_dlt(produtor, falha, chave, origem)
-        else:
-            pendentes = []
-            marca = _dlt_pendente.set(pendentes)
-            try:
-                await asyncio.to_thread(self.handlers[mensagem.topic], dados)
-            except RepositorioIndisponivel:
-                log.warning("Banco indisponível; mensagem será reentregue em 5 s", extra={"codigo": origem})
-                return False
-            finally:
-                _dlt_pendente.reset(marca)
-            for falha in pendentes:
+            with contexto_correlacao(falha["correlationId"]):
                 await self._enviar_dlt(produtor, falha, chave, origem)
+        else:
+            correlacao = dados.get("correlationId") if isinstance(dados, dict) else None
+            with contexto_correlacao(correlacao):
+                pendentes = []
+                marca = _dlt_pendente.set(pendentes)
+                try:
+                    await asyncio.to_thread(self.handlers[mensagem.topic], dados)
+                except RepositorioIndisponivel:
+                    log.warning("Banco indisponível; mensagem será reentregue em 5 s", extra={"codigo": origem})
+                    return False
+                finally:
+                    _dlt_pendente.reset(marca)
+                for falha in pendentes:
+                    await self._enviar_dlt(produtor, falha, chave, origem)
         await consumidor.commit({TopicPartition(mensagem.topic, mensagem.partition): mensagem.offset + 1})
         return True
 
@@ -173,8 +187,9 @@ class KafkaEventBus:
         falha = {**falha, "eventId": str(uuid5(NAMESPACE_URL, f"pedidos.dlt:{origem}")), "aggregateId": chave}
         if not isinstance(falha.get("correlationId"), str) or not CORRELACAO_RE.fullmatch(falha["correlationId"]):
             falha["correlationId"] = str(uuid4())
-        await asyncio.wait_for(produtor.send_and_wait("pedidos.dlt", dumps(falha).encode("utf-8", "backslashreplace"),
-                                                      key=chave.encode("utf-8")), timeout=5)
+        await asyncio.wait_for(produtor.send_and_wait(
+            "pedidos.dlt", dumps(falha).encode("utf-8", "backslashreplace"), key=chave.encode("utf-8"),
+            headers=cabecalhos_kafka(traceparent_atual())), timeout=5)
 
     # ------------------------------------------------------------ publicador da outbox
 
@@ -194,9 +209,11 @@ class KafkaEventBus:
             registro = self.repo.proximo_outbox()
             if registro is None:
                 return False
+            evento = dict(registro["envelope"])
+            traceparent = evento.pop("_traceparent", None)
             envio = asyncio.run_coroutine_threadsafe(asyncio.wait_for(produtor.send_and_wait(
-                registro["topico"], dumps(registro["envelope"]).encode("utf-8"),
-                key=registro["chave"].encode("utf-8")), timeout=5), laco)
+                registro["topico"], dumps(evento).encode("utf-8"), key=registro["chave"].encode("utf-8"),
+                headers=cabecalhos_kafka(traceparent)), timeout=5), laco)
             try:
                 envio.result(timeout=6)
             except (KafkaError, TimeoutError, asyncio.TimeoutError) as exc:

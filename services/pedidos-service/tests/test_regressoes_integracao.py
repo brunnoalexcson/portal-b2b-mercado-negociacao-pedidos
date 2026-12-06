@@ -21,7 +21,7 @@ def test_texto_invalido_vai_para_dlt_e_confirma_offset(campo, texto, versao):
         def __init__(self):
             self.enviados = []
 
-        async def send_and_wait(self, topico, valor, key):
+        async def send_and_wait(self, topico, valor, key, headers=None):
             self.enviados.append((topico, json.loads(valor), key))
 
     class Consumidor:
@@ -42,7 +42,7 @@ def test_texto_invalido_vai_para_dlt_e_confirma_offset(campo, texto, versao):
         else:
             entrada["payload"][campo] = texto
         mensagem = SimpleNamespace(topic="produto_cadastrado", partition=0, offset=7,
-                                   key=PROD.encode(), value=json.dumps(entrada).encode())
+                                   key=PROD.encode(), value=json.dumps(entrada).encode(), headers=())
         produtor, consumidor = Produtor(), Consumidor()
         assert await bus._tratar(produtor, consumidor, mensagem) is True
         assert len(produtor.enviados) == len(consumidor.commits) == 1
