@@ -192,13 +192,18 @@ O [override do Compose](compose.negociacao.yml) troca o build de `app1-negociaca
 
 O workflow `.github/workflows/deploy-negociacao.yml`, na raiz do repositório do grupo, segue o modelo do kit, como o do Pedidos. Ele constrói a imagem `runtime` a partir de `services/negociacao-service` e publica em `app1` e `app2` a cada push na `main` que mexa nessa pasta. Também dá para rodar manualmente, em **Actions → Run workflow**.
 
-O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DATABASE_URL`, `KAFKA_BOOTSTRAP_SERVERS` e `PORT`.
+O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DATABASE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `PORT` e as cinco de segurança do Kafka (`KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` e `KAFKA_SSL_CAFILE`).
 
 | Variável | Sem ela |
 |---|---|
 | `JWKS_URL` | Usa `http://usuarios-service:8101/.well-known/jwks.json` (Identity na rede interna da AWS) |
 | `MIGRATION_DATABASE_URL` (role `portal_ddl`) | O container não migra; a Infra precisa aplicar as migrações `0001` e `0002` |
 | `KAFKA_GROUP_ID` | `negociacao-service-v1` |
+| `KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` (demo e CI). No cluster seguro da Infra, use `SASL_SSL` |
+| `KAFKA_SASL_MECHANISM` | `SCRAM-SHA-256` (usada com `SASL_SSL` ou `SASL_PLAINTEXT`) |
+| `KAFKA_SASL_USERNAME` | Obrigatória com `SASL_SSL` ou `SASL_PLAINTEXT`; sem ela, o container não sobe |
+| `KAFKA_SASL_PASSWORD` | Obrigatória com `SASL_SSL` ou `SASL_PLAINTEXT`; sem ela, o container não sobe (não aparece em logs nem em mensagens de erro) |
+| `KAFKA_SSL_CAFILE` | Sem ela, com `SSL` ou `SASL_SSL`, usa os certificados do sistema; no kit, `/etc/portal-certs/ca.crt` |
 
 Quando `MIGRATION_DATABASE_URL` existe, o container roda `alembic upgrade head` antes de subir. Uma trava no banco serializa as duas réplicas.
 
