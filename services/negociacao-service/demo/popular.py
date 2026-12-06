@@ -40,12 +40,12 @@ def direta(negociacao_id, compra_imediata):
     """modo_negociacao_definido como o Mercado publica (ESP-MRC-001 §7.4)."""
     return evento("modo_negociacao_definido", "mercado-service", negociacao_id, {
         "negociacaoId": negociacao_id, "modo": "VENDA_DIRETA", "produtoId": MILHO, "unidade": "TON",
-        "quantidadeTotal": Decimal("10.00"), "valorReferencia": Decimal("1300.00"),
+        "quantidadeTotal": 10, "valorReferencia": Decimal("1300.00"),
         "demandas": [{"demandaId": f"demanda-a-{SUFIXO}", "demandaOrigemId": None, "compradorId": COMPRADOR,
-                      "quantidade": Decimal("10.00"), "precoMaximo": Decimal("135.00"),
+                      "quantidade": 10, "precoMaximo": Decimal("135.00"),
                       "destino": {"cidade": "Anápolis", "uf": "GO"}, "prazoDesejado": None}],
         "ofertas": [{"fornecimentoId": f"oferta-x-{SUFIXO}", "fornecedorId": FORNECEDOR,
-                     "quantidade": Decimal("10.00"), "precoUnitario": Decimal("130.00"),
+                     "quantidade": 10, "precoUnitario": Decimal("130.00"),
                      "valorItem": Decimal("1300.00"), "participacao": Decimal("1.0000"),
                      "origem": {"cidade": "Jataí", "uf": "GO"}}],
         "compraImediata": compra_imediata, "definidaEm": formato_json(datetime.now(timezone.utc)),
@@ -129,13 +129,13 @@ FORNECEDOR_A, FORNECEDOR_B = f"fornecedor-a-{SUFIXO}", f"fornecedor-b-{SUFIXO}"
 def leilao(negociacao_id, minutos):
     """leilao_iniciado como o Mercado publica (formato de docs/negociacao/contratos/leilao_iniciado.exemplo.json)."""
     agora = datetime.now(timezone.utc)
-    itens = [(f"oferta-a-{SUFIXO}", FORNECEDOR_A, "5.00", "120.00", "600.00", "0.2353", "Rio Verde"),
-             (f"oferta-b-{SUFIXO}", FORNECEDOR_B, "15.00", "130.00", "1950.00", "0.7647", "Jataí")]
+    itens = [(f"oferta-a-{SUFIXO}", FORNECEDOR_A, 5, "120.00", "600.00", "0.2353", "Rio Verde"),
+             (f"oferta-b-{SUFIXO}", FORNECEDOR_B, 15, "130.00", "1950.00", "0.7647", "Jataí")]
     return evento("leilao_iniciado", "mercado-service", negociacao_id, {
         "negociacaoId": negociacao_id, "sugestaoId": str(uuid4()), "produtoId": MILHO, "unidade": "TON",
-        "quantidadeTotal": Decimal("20.00"), "precoInicial": Decimal("2550.00"), "incrementoMinimo": Decimal("25.50"),
+        "quantidadeTotal": 20, "precoInicial": Decimal("2550.00"), "incrementoMinimo": Decimal("25.50"),
         "incrementoMinimoPercentual": Decimal("1.00"),
-        "itens": [{"fornecimentoId": oferta, "fornecedorId": fornecedor, "quantidade": Decimal(quantidade),
+        "itens": [{"fornecimentoId": oferta, "fornecedorId": fornecedor, "quantidade": quantidade,
                    "precoUnitario": Decimal(preco), "valorItem": Decimal(valor), "participacao": Decimal(parte),
                    "origem": {"cidade": cidade, "uf": "GO"}}
                   for oferta, fornecedor, quantidade, preco, valor, parte, cidade in itens],

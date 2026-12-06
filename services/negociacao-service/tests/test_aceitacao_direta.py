@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.http import ERROS
-from app.jsonio import formato_json, loads
+from app.jsonio import dumps, formato_json, loads
 from app.portas import RepositorioIndisponivel
 from tests.cenarios import (
     AUSENTE, COMP_X, COMP_Y, CONTRATOS, CORR_D1, D1, FORN_A, FORN_B, FORN_C, L1, OF_A, OF_B, OF_D, P, PT_A, PT_D,
@@ -28,6 +28,17 @@ def codigo_erro(resposta) -> tuple[int, str]:
 
 
 # ---------------------------------------------------------------- RF-02: abrir a negociação direta
+
+def test_quantidade_com_zeros_depois_do_ponto_entra_e_sai_como_inteiro():
+    amb = Ambiente("12:00:00")
+    mensagem = evento_d1()
+    mensagem["payload"]["ofertas"][0]["quantidade"] = D("10.00")
+    amb.entregar("modo_negociacao_definido", mensagem)
+
+    assert '"quantidade": 10,' in amb.get(f"/api/v1/negociacoes/{D1}", "BUYER", COMP_X).text
+    [(_, publicada)] = amb.bus.de("pedido_temporario_solicitado")
+    assert '"quantidade": 10,' in dumps(publicada["payload"])
+
 
 def test_ca04_negociacao_direta_aberta_pelo_mercado():
     """CA-04: Negociação direta aberta pelo Mercado."""

@@ -5,7 +5,7 @@
 | Campo | Valor |
 |---|---|
 | Identificador | ESP-NEG-001 |
-| Versão | 1.9 |
+| Versão | 1.10 |
 | Status | Em revisão (aguarda o gate G1 do QA) |
 | Serviço / Bounded context | `negociacao-service` (microsserviço 6 do Portal B2B Distribuído): Negociação e Leilão. Porta `8106`, rotas `/api/v1/negociacoes`, tabelas no `public` do grupo de Banco (`processo_negociacao` e as 7 `negociacao_*`), role `svc_negociacao` |
 | Autores (PO / Dev / QA) | PO e Dev: Caio Almeida Oliveira (grupo Mercado, Negociação/Leilão e Pedidos). QA: Grupo de Teste e Qualidade (revisão no gate G1) |
@@ -84,7 +84,7 @@ Passos do fluxo principal: (1) o Fornecimento publica as ofertas e o Demanda, as
 | Agora | Valor de `clock.now()` (porta `Clock`). O serviço nunca lê o relógio do sistema diretamente. |
 | Instante | Data e hora em UTC, ISO-8601 com milissegundos e sufixo `Z` na saída (ex.: `"2026-11-20T13:00:00.000Z"`). Na entrada, aceita qualquer ISO-8601 **com** fuso (`Z` ou `±hh:mm`) e converte para UTC; sem fuso é inválido. |
 | Valor monetário | Reais (BRL). Na API e nos eventos: número JSON (nunca string), maior que zero, com no máximo 2 casas decimais e no máximo 12 dígitos na parte inteira. Na saída, sempre com exatamente 2 casas (`2550` recebido → `2550.00` devolvido). No código, `decimal.Decimal`; `float` é proibido. No banco, `NUMERIC(18,4)`. |
-| Quantidade | Número JSON maior que zero com no máximo 2 casas decimais e no máximo 10 dígitos na parte inteira, na unidade do produto. Saída com exatamente 2 casas. `Decimal` no código, `NUMERIC(12,2)` no banco. |
+| Quantidade | Número JSON inteiro, maior que zero e no máximo `2147483647` (o máximo do `INT`), na unidade do produto, como no Mercado (D54). Zeros depois do ponto são aceitos (`60.00` vale 60); parte fracionária (`60.5`) é inválida. Saída como inteiro JSON (`60`). `Decimal` no código, `INT` no banco. |
 | Participação | Fração do valor do lote que cabe a uma oferta: número JSON maior que 0 e no máximo 1, com no máximo 4 casas. Saída com exatamente 4 casas. `Decimal` no código, `NUMERIC(6,4)` no banco. Vem do Mercado e só muda pela RN-05. Informativa: não entra no rateio. |
 | Empresa | Valor do claim `tenant_id` do token. É a identidade comparada com `compradorId` e `fornecedorId`. |
 | Escopo | Valor do claim `active_scope`: `BUYER` (comprador) ou `SUPPLIER` (fornecedor) nas rotas de negócio. |
@@ -320,7 +320,7 @@ Comportamento dos adaptadores reais (não usados pela suíte de aceitação em m
 | sequencia | inteiro ≥ 1 | Sim | 1 na abertura; +1 a cada contraproposta. |
 | criadoEm | instante | Sim | `clock.now()`. |
 
-Tabelas técnicas: `public.negociacao_idempotency_keys` (escopo, hash do corpo, status, corpo `TEXT` com os bytes exatos da resposta original e `Location`, `criado_em`; validade de 24 h; RN-18), `public.negociacao_processed_events` (`source`, `event_id` únicos, `topico`, `processado_em`) e `public.negociacao_outbox` (`event_id` UUID único, `sequencia`, `topico`, `chave`, `envelope` JSONB, `traceparent` `VARCHAR(128)` opcional, `tentativas`, `proximo_envio`, `confirmado_em`, `criado_em`). As três passam por expurgo periódico a cada 1 h (`idempotency_keys` > 24 h, `processed_events` > 8 dias e `outbox` confirmada > 24 h; §5.1). A tabela `processo_negociacao` é a do script do grupo de Banco (`01_estrutura.sql` de `zzMaverick/BDSD`): `id`, `produto_id` (UUID, FK para `public.produto`), `modo`, `status`, `data_inicio`, `data_fim` e `valor_reserva` (`precoInicial`). As 7 tabelas `negociacao_*` estão em `services/negociacao-service/demo/001_negociacao.sql`, pedido ao grupo de Banco na BDSD#13, com FK para `processo_negociacao`. Dinheiro `NUMERIC(18,4)`; quantidade `NUMERIC(12,2)`; participação `NUMERIC(6,4)`; instantes `TIMESTAMPTZ`. O serviço não cria nem altera tabelas (D50): no RDS, quem as cria é o grupo de Banco; na demonstração, o PostgreSQL carrega o script do Banco, o `001_negociacao.sql` e o `demo/init.sql` (role, permissões e o produto da demonstração) na primeira subida (D51).
+Tabelas técnicas: `public.negociacao_idempotency_keys` (escopo, hash do corpo, status, corpo `TEXT` com os bytes exatos da resposta original e `Location`, `criado_em`; validade de 24 h; RN-18), `public.negociacao_processed_events` (`source`, `event_id` únicos, `topico`, `processado_em`) e `public.negociacao_outbox` (`event_id` UUID único, `sequencia`, `topico`, `chave`, `envelope` JSONB, `traceparent` `VARCHAR(128)` opcional, `tentativas`, `proximo_envio`, `confirmado_em`, `criado_em`). As três passam por expurgo periódico a cada 1 h (`idempotency_keys` > 24 h, `processed_events` > 8 dias e `outbox` confirmada > 24 h; §5.1). A tabela `processo_negociacao` é a do script do grupo de Banco (`01_estrutura.sql` de `zzMaverick/BDSD`): `id`, `produto_id` (UUID, FK para `public.produto`), `modo`, `status`, `data_inicio`, `data_fim` e `valor_reserva` (`precoInicial`). As 7 tabelas `negociacao_*` estão em `services/negociacao-service/demo/001_negociacao.sql`, pedido ao grupo de Banco na BDSD#13, com FK para `processo_negociacao`. Dinheiro `NUMERIC(18,4)`; quantidade `INT`; participação `NUMERIC(6,4)`; instantes `TIMESTAMPTZ`. O serviço não cria nem altera tabelas (D50): no RDS, quem as cria é o grupo de Banco; na demonstração, o PostgreSQL carrega o script do Banco, o `001_negociacao.sql` e o `demo/init.sql` (role, permissões e o produto da demonstração) na primeira subida (D51).
 
 ### 6.2 Estados e transições
 
@@ -403,7 +403,7 @@ Visibilidade (RN-16): um leilão é visível a todo token `BUYER` ou `SUPPLIER`;
   "produtoId": "35000000-0000-4000-8000-000000000001",
   "dataInicio": "2026-11-20T12:00:00.000Z",
   "dataFim": "2026-11-20T15:00:00.000Z",
-  "quantidadeTotal": 20.00,
+  "quantidadeTotal": 20,
   "precoInicial": 2550.00,
   "incrementoMinimo": 25.50,
   "melhorLance": {
@@ -421,7 +421,7 @@ Visibilidade (RN-16): um leilão é visível a todo token `BUYER` ou `SUPPLIER`;
       "negociacaoId": "31000000-0000-4000-8000-000000000001",
       "fornecimentoId": "34000000-0000-4000-8000-000000000001",
       "fornecedorId": "a1000000-0000-4000-8000-000000000001",
-      "quantidade": 5.00,
+      "quantidade": 5,
       "precoUnitario": 120.00,
       "valorItem": 600.00,
       "participacao": 0.2353,
@@ -431,7 +431,7 @@ Visibilidade (RN-16): um leilão é visível a todo token `BUYER` ou `SUPPLIER`;
       "negociacaoId": "31000000-0000-4000-8000-000000000001",
       "fornecimentoId": "34000000-0000-4000-8000-000000000002",
       "fornecedorId": "a1000000-0000-4000-8000-000000000002",
-      "quantidade": 15.00,
+      "quantidade": 15,
       "precoUnitario": 130.00,
       "valorItem": 1950.00,
       "participacao": 0.7647,
@@ -456,7 +456,7 @@ Visibilidade (RN-16): um leilão é visível a todo token `BUYER` ou `SUPPLIER`;
   "fornecimentoId": "34000000-0000-4000-8000-000000000002",
   "fornecedorId": "a1000000-0000-4000-8000-000000000002",
   "compradorId": "b2000000-0000-4000-8000-000000000001",
-  "quantidade": 10.00,
+  "quantidade": 10,
   "precoOferta": 130.00,
   "precoAtual": 130.00,
   "vez": "BUYER",
@@ -638,7 +638,7 @@ Envelope (kit, `CONTRACTS.md`): `eventId`, `eventType` (igual ao tópico), `even
 | `modo_negociacao_definido` | `mercado-service` | `negociacaoId` | RF-02 | `negociacao.dlt` (RN-20) |
 | `pedido_atualizado` | `pedidos-service` | `pedidoId` | RF-03, RF-04 | `negociacao.dlt` (RN-20) |
 
-Validação comum (falha → inválida): mensagem não é objeto; falta algum dos oito campos do envelope ou há campo fora deles; `eventId` não é string não vazia; `eventType` diferente do tópico; `eventVersion` diferente de `"1.0"`; `source` diferente do produtor da tabela; `correlationId` fora de 1–128 caracteres de `[A-Za-z0-9._-]`; `timestamp` não é instante com fuso; `aggregateId` não é string não vazia de até 128 caracteres; `payload` não é objeto; campo obrigatório do payload ausente, com tipo errado ou fora do domínio do schema; string obrigatória vazia ou só com espaços; valor monetário ou quantidade com mais de 2 casas; participação com mais de 4 casas. `produtoId` é UUID (D52); `fornecimentoId`, `fornecedorId` e `compradorId` são texto de 1 a 64 caracteres (o Mercado aceita até 128; INT-NEG-12).
+Validação comum (falha → inválida): mensagem não é objeto; falta algum dos oito campos do envelope ou há campo fora deles; `eventId` não é string não vazia; `eventType` diferente do tópico; `eventVersion` diferente de `"1.0"`; `source` diferente do produtor da tabela; `correlationId` fora de 1–128 caracteres de `[A-Za-z0-9._-]`; `timestamp` não é instante com fuso; `aggregateId` não é string não vazia de até 128 caracteres; `payload` não é objeto; campo obrigatório do payload ausente, com tipo errado ou fora do domínio do schema; string obrigatória vazia ou só com espaços; valor monetário com mais de 2 casas; quantidade com parte fracionária; participação com mais de 4 casas. `produtoId` é UUID (D52); `fornecimentoId`, `fornecedorId` e `compradorId` são texto de 1 a 64 caracteres (o Mercado aceita até 128; INT-NEG-12).
 
 `leilao_iniciado`. Obrigatórios: `negociacaoId` (UUID), `produtoId`, `quantidadeTotal` (> 0), `precoInicial` (> 0), `incrementoMinimo` (> 0), `incrementoMinimoPercentual` (número ≥ 0), `itens` (lista com ao menos 1 item; cada item com `fornecimentoId`, `fornecedorId`, `quantidade` (> 0), `precoUnitario` (> 0), `valorItem` (> 0) e `participacao` (> 0 e ≤ 1)), `iniciaEm` e `encerraEm` (instantes, com `encerraEm > iniciaEm`). Também é inválido um `fornecimentoId` repetido em `itens`. `sugestaoId`, `unidade` e `origem` são aceitos e ignorados.
 
@@ -656,7 +656,7 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
     "sugestaoId": "39000000-0000-4000-8000-000000000001",
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidadeTotal": 20.00,
+    "quantidadeTotal": 20,
     "precoInicial": 2550.00,
     "incrementoMinimo": 25.50,
     "incrementoMinimoPercentual": 1.00,
@@ -664,7 +664,7 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000001",
         "fornecedorId": "a1000000-0000-4000-8000-000000000001",
-        "quantidade": 5.00,
+        "quantidade": 5,
         "precoUnitario": 120.00,
         "valorItem": 600.00,
         "participacao": 0.2353,
@@ -673,7 +673,7 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "a1000000-0000-4000-8000-000000000002",
-        "quantidade": 15.00,
+        "quantidade": 15,
         "precoUnitario": 130.00,
         "valorItem": 1950.00,
         "participacao": 0.7647,
@@ -703,14 +703,14 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
     "compraImediata": false,
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidadeTotal": 10.00,
+    "quantidadeTotal": 10,
     "valorReferencia": 1300.00,
     "demandas": [
       {
         "demandaId": "36000000-0000-4000-8000-000000000001",
         "demandaOrigemId": null,
         "compradorId": "b2000000-0000-4000-8000-000000000001",
-        "quantidade": 10.00,
+        "quantidade": 10,
         "precoMaximo": 135.00,
         "destino": {"cidade": "Anápolis", "uf": "GO"},
         "prazoDesejado": null
@@ -720,7 +720,7 @@ Validação comum (falha → inválida): mensagem não é objeto; falta algum do
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "a1000000-0000-4000-8000-000000000002",
-        "quantidade": 10.00,
+        "quantidade": 10,
         "precoUnitario": 130.00,
         "valorItem": 1300.00,
         "participacao": 1.0000,
@@ -798,7 +798,7 @@ Exemplos (iguais a `docs/negociacao/contratos/<topico>.exemplo.json`):
     "fornecimentoId": "34000000-0000-4000-8000-000000000001",
     "fornecedorId": "a1000000-0000-4000-8000-000000000001",
     "produtoId": "35000000-0000-4000-8000-000000000001",
-    "quantidade": 5.00,
+    "quantidade": 5,
     "precoUnitario": 120.00
   }
 }
@@ -849,7 +849,7 @@ Exemplos (iguais a `docs/negociacao/contratos/<topico>.exemplo.json`):
         "fornecimentoId": "34000000-0000-4000-8000-000000000001",
         "fornecedorId": "a1000000-0000-4000-8000-000000000001",
         "pedidoId": "32000000-0000-4000-8000-000000000001",
-        "quantidade": 5.00,
+        "quantidade": 5,
         "valorUnitario": 122.35,
         "valorTotal": 611.76
       },
@@ -857,7 +857,7 @@ Exemplos (iguais a `docs/negociacao/contratos/<topico>.exemplo.json`):
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "a1000000-0000-4000-8000-000000000002",
         "pedidoId": "32000000-0000-4000-8000-000000000002",
-        "quantidade": 15.00,
+        "quantidade": 15,
         "valorUnitario": 132.55,
         "valorTotal": 1988.24
       }
@@ -913,7 +913,7 @@ Os critérios usam esta massa. `token(ESCOPO, EMPRESA)` é um JWT RS256 assinado
 | OF-D, OF-E (ofertas) | `34000000-0000-4000-8000-000000000006` e `34000000-0000-4000-8000-000000000005`, ambas de FORN-C |
 | PT-A, PT-B, PT-D | pedidos temporários `32000000-0000-4000-8000-000000000001`, `…000000000002`, `…000000000003` |
 | DEM-X, DEM-Y (demandas no Mercado) | `36000000-0000-4000-8000-000000000001` (de COMP-X) e `36000000-0000-4000-8000-000000000002` (de COMP-Y) |
-| Leilão L1 | `31000000-0000-4000-8000-000000000001`, aberto às `12:00:00` pelo `leilao_iniciado` do §7.3 (igual a `docs/negociacao/contratos/leilao_iniciado.exemplo.json`): OF-A (5.00 × 120.00 = 600.00, participação 0.2353) e OF-B (15.00 × 130.00 = 1950.00, participação 0.7647), `precoInicial` 2550.00, `incrementoMinimo` 25.50, `incrementoMinimoPercentual` 1.00, `dataInicio` 12:00, `dataFim` 15:00, `correlationId` `"teste-neg-01"` |
+| Leilão L1 | `31000000-0000-4000-8000-000000000001`, aberto às `12:00:00` pelo `leilao_iniciado` do §7.3 (igual a `docs/negociacao/contratos/leilao_iniciado.exemplo.json`): OF-A (5 × 120.00 = 600.00, participação 0.2353) e OF-B (15 × 130.00 = 1950.00, participação 0.7647), `precoInicial` 2550.00, `incrementoMinimo` 25.50, `incrementoMinimoPercentual` 1.00, `dataInicio` 12:00, `dataFim` 15:00, `correlationId` `"teste-neg-01"` |
 | "L1 ABERTO" | L1 com as reservas de OF-A (PT-A) e de OF-B (PT-B) confirmadas às `12:01:00`, sem lances |
 | Direta D1 | `31000000-0000-4000-8000-000000000002`, aberta às `12:00:00` pelo `modo_negociacao_definido` do §7.3 (igual a `docs/negociacao/contratos/modo_negociacao_definido.exemplo.json`): COMP-X, OF-B de FORN-B, `quantidade` 10.00, preço da oferta 130.00, `correlationId` `"teste-neg-02"` |
 
@@ -931,18 +931,18 @@ Quando um CA compara uma resposta com um exemplo do §7, os identificadores gera
 Cenário: Leilão aberto pelo Mercado
   Dado o relógio em 12:00:00
   Quando o handler recebe o leilao_iniciado de docs/negociacao/contratos/leilao_iniciado.exemplo.json
-  Então GET /api/v1/negociacoes/L1 por token(SUPPLIER, FORN-C) responde 200 com status "AGUARDANDO_RESERVAS", produtoId P, dataInicio "2026-11-20T12:00:00.000Z", dataFim "2026-11-20T15:00:00.000Z", quantidadeTotal 20.00, precoInicial 2550.00, incrementoMinimo 25.50, melhorLance null, totalLances 0, compradorId null, criadoEm "2026-11-20T12:00:00.000Z" e acoesPermitidas []
-  E ofertas tem, nesta ordem, OF-A (fornecedorId FORN-A, quantidade 5.00, precoUnitario 120.00, valorItem 600.00, participacao 0.2353, situacao "PENDENTE") e OF-B (FORN-B, 15.00, 130.00, 1950.00, 0.7647, "PENDENTE")
+  Então GET /api/v1/negociacoes/L1 por token(SUPPLIER, FORN-C) responde 200 com status "AGUARDANDO_RESERVAS", produtoId P, dataInicio "2026-11-20T12:00:00.000Z", dataFim "2026-11-20T15:00:00.000Z", quantidadeTotal 20, precoInicial 2550.00, incrementoMinimo 25.50, melhorLance null, totalLances 0, compradorId null, criadoEm "2026-11-20T12:00:00.000Z" e acoesPermitidas []
+  E ofertas tem, nesta ordem, OF-A (fornecedorId FORN-A, quantidade 5, precoUnitario 120.00, valorItem 600.00, participacao 0.2353, situacao "PENDENTE") e OF-B (FORN-B, 15, 130.00, 1950.00, 0.7647, "PENDENTE")
   E foram publicadas exatamente 2 mensagens em "pedido_temporario_solicitado", nesta ordem, ambas com chave L1 e correlationId "teste-neg-01":
     | payload                                                                                                                       |
-    | negociacaoId L1, tipo "LEILAO", fornecimentoId OF-A, fornecedorId FORN-A, produtoId P, quantidade 5.00, precoUnitario 120.00  |
-    | negociacaoId L1, tipo "LEILAO", fornecimentoId OF-B, fornecedorId FORN-B, produtoId P, quantidade 15.00, precoUnitario 130.00 |
+    | negociacaoId L1, tipo "LEILAO", fornecimentoId OF-A, fornecedorId FORN-A, produtoId P, quantidade 5, precoUnitario 120.00  |
+    | negociacaoId L1, tipo "LEILAO", fornecimentoId OF-B, fornecedorId FORN-B, produtoId P, quantidade 15, precoUnitario 130.00 |
 
 # CA-02
 Cenário: Evento repetido, negociação já conhecida e modo de leilão
   Dado L1 aberto como no CA-01
-  Quando o handler recebe o mesmo leilao_iniciado com o mesmo eventId, e depois com outro eventId e quantidadeTotal 30.00
-  Então L1 continua com quantidadeTotal 20.00, nenhuma mensagem nova é publicada e nada vai para "negociacao.dlt"
+  Quando o handler recebe o mesmo leilao_iniciado com o mesmo eventId, e depois com outro eventId e quantidadeTotal 30
+  Então L1 continua com quantidadeTotal 20, nenhuma mensagem nova é publicada e nada vai para "negociacao.dlt"
   Quando o handler recebe um modo_negociacao_definido válido com modo "LEILAO_DIRETO" e negociacaoId "31000000-0000-4000-8000-000000000003"
   Então GET /api/v1/negociacoes/31000000-0000-4000-8000-000000000003 responde 404, nenhuma mensagem é publicada e nada vai para "negociacao.dlt"
 
@@ -967,7 +967,7 @@ Cenário: Negociação direta aberta pelo Mercado
   Dado o relógio em 12:00:00
   Quando o handler recebe o modo_negociacao_definido de docs/negociacao/contratos/modo_negociacao_definido.exemplo.json
   Então GET /api/v1/negociacoes/D1 por token(BUYER, COMP-X) responde 200 igual ao exemplo "Detalhe de negociação direta" do §7.2
-  E foi publicada exatamente 1 mensagem, em "pedido_temporario_solicitado", com chave D1, correlationId "teste-neg-02" e payload {negociacaoId D1, tipo "VENDA_DIRETA", fornecimentoId OF-B, fornecedorId FORN-B, produtoId P, quantidade 10.00, precoUnitario 130.00}
+  E foi publicada exatamente 1 mensagem, em "pedido_temporario_solicitado", com chave D1, correlationId "teste-neg-02" e payload {negociacaoId D1, tipo "VENDA_DIRETA", fornecimentoId OF-B, fornecedorId FORN-B, produtoId P, quantidade 10, precoUnitario 130.00}
   E GET /api/v1/negociacoes/D1/propostas tem 1 item com autor "SUPPLIER", precoUnitario 130.00, sequencia 1 e criadoEm "2026-11-20T12:00:00.000Z"
   E GET /api/v1/negociacoes/D1 por token(SUPPLIER, FORN-B) mostra acoesPermitidas ["RECUSAR"]
 
@@ -1017,7 +1017,7 @@ Cenário: Compra imediata fecha sozinha quando a reserva confirma
   Dado o relógio em 12:00:05
   Quando o handler recebe a confirmação da reserva de OF-B em D1 com PT-D, com correlationId "teste-neg-62"
   Então GET /api/v1/negociacoes/D1 por token(BUYER, COMP-X) mostra status "ENCERRADO", reservaSituacao "CONFIRMADA", encerradoEm "2026-11-20T12:00:05.000Z" e acoesPermitidas []
-  E foi publicada exatamente 1 mensagem em "negociacao_fechada" com chave D1, correlationId "teste-neg-62" e payload {negociacaoId D1, tipo "VENDA_DIRETA", status "ENCERRADO", compradorId COMP-X, demandaId null, produtoId P, alocacoes [{fornecimentoId OF-B, fornecedorId FORN-B, pedidoId PT-D, quantidade 10.00, valorUnitario 130.00, valorTotal 1300.00}]}
+  E foi publicada exatamente 1 mensagem em "negociacao_fechada" com chave D1, correlationId "teste-neg-62" e payload {negociacaoId D1, tipo "VENDA_DIRETA", status "ENCERRADO", compradorId COMP-X, demandaId null, produtoId P, alocacoes [{fornecimentoId OF-B, fornecedorId FORN-B, pedidoId PT-D, quantidade 10, valorUnitario 130.00, valorTotal 1300.00}]}
   Dado D1 aberta com compraImediata true e reserva PENDENTE
   Quando o handler recebe a recusa da reserva de OF-B em D1
   Então D1 fica "RECUSADO" e a negociacao_fechada publicada tem status "RECUSADO" e alocacoes []
@@ -1037,20 +1037,20 @@ Cenário: Compra imediata fecha sozinha quando a reserva confirma
 Cenário: Todas as reservas confirmadas
   Dado L1 com OF-A CONFIRMADA e OF-B PENDENTE, e o relógio em 12:01:00
   Quando o handler recebe a confirmação da reserva de OF-B em L1 com PT-B
-  Então GET /api/v1/negociacoes/L1 por token(BUYER, COMP-X) mostra status "ABERTO", quantidadeTotal 20.00, precoInicial 2550.00, incrementoMinimo 25.50, participacao 0.2353 em OF-A e 0.7647 em OF-B, e acoesPermitidas ["DAR_LANCE"]
+  Então GET /api/v1/negociacoes/L1 por token(BUYER, COMP-X) mostra status "ABERTO", quantidadeTotal 20, precoInicial 2550.00, incrementoMinimo 25.50, participacao 0.2353 em OF-A e 0.7647 em OF-B, e acoesPermitidas ["DAR_LANCE"]
   E nenhuma mensagem é publicada
 
 # CA-10
 Cenário: Oferta recusada sai do lote e o lote é recalculado
   Dado L1 com OF-A CONFIRMADA e OF-B PENDENTE
   Quando o handler recebe a recusa da reserva de OF-B em L1
-  Então L1 fica "ABERTO" com quantidadeTotal 5.00, precoInicial 600.00 e incrementoMinimo 6.00
+  Então L1 fica "ABERTO" com quantidadeTotal 5, precoInicial 600.00 e incrementoMinimo 6.00
   E OF-A tem participacao 1.0000 e OF-B continua em ofertas com situacao "RECUSADA"
   E nenhuma mensagem é publicada
-  Dado o leilão L2 aberto com itens OF-A (2.00 × 100.00 = 200.00, 0.4000), OF-B (1.00 × 100.00 = 100.00, 0.2000), OF-D (1.00 × 100.00 = 100.00, 0.2000) e OF-E (1.00 × 100.00 = 100.00, 0.2000), precoInicial 500.00 e incrementoMinimo 5.00
+  Dado o leilão L2 aberto com itens OF-A (2 × 100.00 = 200.00, 0.4000), OF-B (1 × 100.00 = 100.00, 0.2000), OF-D (1 × 100.00 = 100.00, 0.2000) e OF-E (1 × 100.00 = 100.00, 0.2000), precoInicial 500.00 e incrementoMinimo 5.00
   Quando as reservas de OF-B, OF-D e OF-E são confirmadas e a de OF-A é recusada
-  Então L2 fica "ABERTO" com quantidadeTotal 3.00, precoInicial 300.00, incrementoMinimo 3.00 e participacao 0.3334 em OF-B, 0.3333 em OF-D e 0.3333 em OF-E
-  Dado o leilão L4 aberto com itens OF-A (1.00 × 0.01 = 0.01, 0.0001), OF-B (1.00 × 1000.00 = 1000.00, 0.9989) e OF-D (1.00 × 1.00 = 1.00, 0.0010), precoInicial 1001.01, incrementoMinimo 10.01 e incrementoMinimoPercentual 1.00
+  Então L2 fica "ABERTO" com quantidadeTotal 3, precoInicial 300.00, incrementoMinimo 3.00 e participacao 0.3334 em OF-B, 0.3333 em OF-D e 0.3333 em OF-E
+  Dado o leilão L4 aberto com itens OF-A (1 × 0.01 = 0.01, 0.0001), OF-B (1 × 1000.00 = 1000.00, 0.9989) e OF-D (1 × 1.00 = 1.00, 0.0010), precoInicial 1001.01, incrementoMinimo 10.01 e incrementoMinimoPercentual 1.00
   Quando as reservas de OF-A e OF-B são confirmadas e a de OF-D é recusada
   Então L4 fica "ABERTO" com precoInicial 1000.01, incrementoMinimo 10.00 e participacao 0.0001 em OF-A e 0.9999 em OF-B
 
@@ -1168,7 +1168,7 @@ Cenário: Leilão conjunto encerrado com vencedor
   E o relógio em 15:00:00
   Quando executar_prazos é chamado
   Então GET /api/v1/negociacoes/L1 por token(BUYER, COMP-Y) mostra status "ENCERRADO", compradorId COMP-Y e encerradoEm "2026-11-20T15:00:00.000Z"
-  E foi publicada exatamente 1 mensagem em "negociacao_fechada" com chave L1 e payload igual ao de docs/negociacao/contratos/negociacao_fechada.exemplo.json: compradorId COMP-Y, demandaId DEM-Y e alocacoes [{OF-A, FORN-A, PT-A, 5.00, valorUnitario 122.35, valorTotal 611.76}, {OF-B, FORN-B, PT-B, 15.00, valorUnitario 132.55, valorTotal 1988.24}]
+  E foi publicada exatamente 1 mensagem em "negociacao_fechada" com chave L1 e payload igual ao de docs/negociacao/contratos/negociacao_fechada.exemplo.json: compradorId COMP-Y, demandaId DEM-Y e alocacoes [{OF-A, FORN-A, PT-A, 5, valorUnitario 122.35, valorTotal 611.76}, {OF-B, FORN-B, PT-B, 15, valorUnitario 132.55, valorTotal 1988.24}]
 
 # CA-21
 Cenário: Leilão aberto sem lances
@@ -1188,12 +1188,12 @@ Cenário: Encerramento uma única vez e no instante certo
 
 # CA-23
 Cenário: Rateio com centavos que sobram e lote recalculado
-  Dado o leilão L3 aberto com itens OF-A (1.00 × 120.00 = 120.00, 0.3333), OF-B (1.00 × 130.00 = 130.00, 0.3611) e OF-D (1.00 × 110.00 = 110.00, 0.3056), precoInicial 360.00 e incrementoMinimo 3.60, as três reservas confirmadas e o lance vencedor 1000.01 de COMP-X, sem demandaId
+  Dado o leilão L3 aberto com itens OF-A (1 × 120.00 = 120.00, 0.3333), OF-B (1 × 130.00 = 130.00, 0.3611) e OF-D (1 × 110.00 = 110.00, 0.3056), precoInicial 360.00 e incrementoMinimo 3.60, as três reservas confirmadas e o lance vencedor 1000.01 de COMP-X, sem demandaId
   Quando L3 é encerrado
   Então alocacoes tem valorTotal 333.33 (OF-A), 361.13 (OF-B) e 305.55 (OF-D), somando 1000.01, valorUnitario igual ao valorTotal e demandaId null
   Dado L1 ABERTO com OF-B recusada (lote só com OF-A, participacao 1.0000) e o lance vencedor 700.00 de COMP-X
   Quando L1 é encerrado
-  Então alocacoes tem 1 item {OF-A, FORN-A, PT-A, quantidade 5.00, valorUnitario 140.00, valorTotal 700.00}
+  Então alocacoes tem 1 item {OF-A, FORN-A, PT-A, quantidade 5, valorUnitario 140.00, valorTotal 700.00}
 ```
 
 ### RF-07 — Enviar contraproposta
@@ -1257,7 +1257,7 @@ Cenário: Fornecedor aceita a proposta do comprador
   Dado a direta D1 depois da contraproposta 125.00 de COMP-X (vez "SUPPLIER", precoAtual 125.00), com reserva CONFIRMADA com PT-D e o relógio em 13:00:00
   Quando token(SUPPLIER, FORN-B) envia POST /api/v1/negociacoes/D1/aceitar sem corpo
   Então a resposta é 200 com status "ENCERRADO", encerradoEm "2026-11-20T13:00:00.000Z" e acoesPermitidas []
-  E foi publicada exatamente 1 mensagem em "negociacao_fechada" com chave D1 e payload {negociacaoId D1, tipo "VENDA_DIRETA", status "ENCERRADO", compradorId COMP-X, demandaId null, produtoId P, alocacoes [{fornecimentoId OF-B, fornecedorId FORN-B, pedidoId PT-D, quantidade 10.00, valorUnitario 125.00, valorTotal 1250.00}]}
+  E foi publicada exatamente 1 mensagem em "negociacao_fechada" com chave D1 e payload {negociacaoId D1, tipo "VENDA_DIRETA", status "ENCERRADO", compradorId COMP-X, demandaId null, produtoId P, alocacoes [{fornecimentoId OF-B, fornecedorId FORN-B, pedidoId PT-D, quantidade 10, valorUnitario 125.00, valorTotal 1250.00}]}
 
 # CA-29
 Cenário: Aceite fora da vez ou com reserva pendente
@@ -1565,7 +1565,7 @@ Cenário: Endpoints técnicos
 | RN-10 | Encerramento do leilão: na execução de `executar_prazos` com `agora >= dataFim`: leilão `ABERTO` com `totalLances >= 1` → `ENCERRADO`, `compradorId` = empresa do melhor lance, e a `negociacao_fechada` leva o rateio (RN-11) e o `demandaId` do melhor lance; leilão `ABERTO` sem lances, ou ainda `AGUARDANDO_RESERVAS` → `DESERTO`, `compradorId = null`, `alocacoes []`. Em todos os casos, `encerradoEm = agora` e publica uma única `negociacao_fechada`. (D8, D23, D35, D38) | 2 lances → `ENCERRADO`; 0 lances ou reserva pendente → `DESERTO`. |
 | RN-11 | Rateio do lance vencedor `V` entre as ofertas do lote (`CONFIRMADA`, em ordem de `ordem`), na proporção exata do valor: `valorTotal_i` = `V × valorItem_i / precoInicial` com 2 casas `ROUND_DOWN`, com o `precoInicial` do lote (já recalculado pela RN-05 se alguma oferta saiu); a diferença `V − Σ valorTotal_i` é somada à oferta de maior `valorItem` (empate: menor `ordem`). A `participacao` não entra no cálculo. `valorUnitario_i` = `valorTotal_i / quantidade_i` com 2 casas `ROUND_HALF_UP`. `valorTotal` é o valor que vale para o pagamento; `valorUnitario` é informativo. Com `V ≥ precoInicial`, nenhuma oferta recebe menos que o próprio `valorItem`. (P5, D36) | `V` 2600.00 com 600.00 e 1950.00 → 611.76 e 1988.24; `V` 1000.01 com 120.00, 130.00 e 110.00 → 333.33, 361.13 e 305.55; `V` 780.00 com 480.00 e 300.00 → 480.00 e 300.00. |
 | RN-12 | Negociação direta aceitando ações: `status = "ABERTO"` e `agora < expiraEm`; senão → `409 NEGOCIACAO_ENCERRADA`. Só o participante da `vez` propõe ou aceita; o outro → `409 FORA_DA_VEZ`. Cada proposta inverte a `vez`, grava `precoAtual` e renova `expiraEm = agora + 48 h`. Qualquer participante pode recusar enquanto a negociação aceita ações. (D17, D20, D34) | Proposta às 2026-11-21T12:00 → `expiraEm` 2026-11-23T12:00. |
-| RN-13 | O aceite exige reserva `CONFIRMADA` (senão → `409 RESERVA_PENDENTE`) e encerra como `ENCERRADO` com uma alocação {`fornecimentoId`, `fornecedorId`, `pedidoId`, `quantidade`, `valorUnitario` = `precoAtual`, `valorTotal` = `quantidade × precoAtual` com 2 casas `ROUND_HALF_UP`}; `compradorId` = comprador da direta e `demandaId = null`. (D20) | 10.00 × 125.00 → `valorTotal` 1250.00. |
+| RN-13 | O aceite exige reserva `CONFIRMADA` (senão → `409 RESERVA_PENDENTE`) e encerra como `ENCERRADO` com uma alocação {`fornecimentoId`, `fornecedorId`, `pedidoId`, `quantidade`, `valorUnitario` = `precoAtual`, `valorTotal` = `quantidade × precoAtual` com 2 casas `ROUND_HALF_UP`}; `compradorId` = comprador da direta e `demandaId = null`. (D20) | 10 × 125.00 → `valorTotal` 1250.00. |
 | RN-14 | Recusa (API-11 ou reserva `RECUSADA`) → `RECUSADO`; prazo vencido em `executar_prazos` → `EXPIRADO`. Ambos gravam `encerradoEm` e publicam `negociacao_fechada` com `compradorId = null`, `demandaId = null` e `alocacoes []`. (D20, D23, D42) | D1 sem resposta até `expiraEm` → `EXPIRADO`. |
 | RN-15 | Modo da rota: API-06 e API-07 só em `LEILAO_DIRETO`; API-08 a API-11 só em `VENDA_DIRETA`. Caso contrário → `409 MODO_INCOMPATIVEL`. | `POST /lances` em D1 → 409. |
 | RN-16 | Escopos: rotas de negócio aceitam só `BUYER` e `SUPPLIER`; dar lance exige `BUYER`; escopo errado → `403 ACESSO_NEGADO`. Visibilidade: leilão visível a todos; direta só aos participantes; invisível → `404 NEGOCIACAO_NAO_ENCONTRADA`. (D3) | `CARRIER` em qualquer rota → 403. |
@@ -1576,7 +1576,7 @@ Cenário: Endpoints técnicos
 | RN-21 | `executar_prazos` processa cada identificador de `listar_vencidas(agora, 100)` numa transação própria: obtém a negociação com `bloquear=True`, verifica de novo a condição e só então aplica RN-05, RN-10 ou RN-14. Estados finais (`ENCERRADO`, `DESERTO`, `RECUSADO`, `EXPIRADO`) não mudam mais por nenhum caminho. Chamar duas vezes no mesmo instante não repete efeitos. | Segunda chamada às 15:00 → devolve 0, sem novo evento. |
 | RN-22 | Requisição rejeitada (qualquer 4xx ou 5xx) não altera estado, não memoriza idempotência e não publica evento. | Lance com 422 → `totalLances` igual. |
 | RN-23 | Teto da proposta: na negociação direta, o `precoUnitario` de uma proposta (API-09) não pode passar de `precoOferta`; caso contrário → `422 PROPOSTA_ACIMA_DA_OFERTA`. Vale para comprador e fornecedor; igual a `precoOferta` é aceito. (D43) | `precoOferta` 130.00: proposta 130.01 → 422; 130.00 → 201. |
-| RN-24 | Compra imediata: numa negociação direta com `compraImediata = true`, ninguém age manualmente. Contraproposta (API-09), aceite (API-10) e recusa (API-11) → `409 COMPRA_IMEDIATA`, verificado depois de `NEGOCIACAO_ENCERRADA`. O fim é automático: reserva `CONFIRMADA` → `ENCERRADO` pelo `precoOferta` (RN-04, alocação da RN-13); reserva `RECUSADA` → `RECUSADO`; `agora >= expiraEm` → `EXPIRADO` (RN-14). (D46) | D1 com `compraImediata` e reserva confirmada → `ENCERRADO`, 10.00 × 130.00 = 1300.00, sem chamada do comprador. |
+| RN-24 | Compra imediata: numa negociação direta com `compraImediata = true`, ninguém age manualmente. Contraproposta (API-09), aceite (API-10) e recusa (API-11) → `409 COMPRA_IMEDIATA`, verificado depois de `NEGOCIACAO_ENCERRADA`. O fim é automático: reserva `CONFIRMADA` → `ENCERRADO` pelo `precoOferta` (RN-04, alocação da RN-13); reserva `RECUSADA` → `RECUSADO`; `agora >= expiraEm` → `EXPIRADO` (RN-14). (D46) | D1 com `compraImediata` e reserva confirmada → `ENCERRADO`, 10 × 130.00 = 1300.00, sem chamada do comprador. |
 
 ## 10. Catálogo de erros
 
@@ -1637,7 +1637,7 @@ Respostas fora do catálogo: rota inexistente (404) e método não permitido (40
 
 | ID | Característica (ISO/IEC 25010) | Requisito | Métrica e limiar | Verificação |
 |---|---|---|---|---|
-| RNF-01 | Adequação funcional — exatidão | Aritmética monetária com `Decimal` e saída com 2 casas. | Lote de 1.00 × 0.10 e 1.00 × 0.20 (preço inicial 0.30) → lance 0.30 aceito e alocações 0.10 e 0.20; lance `2550` devolvido como `2550.00`; soma das alocações = lance vencedor em 100% dos encerramentos. | CA-51 |
+| RNF-01 | Adequação funcional — exatidão | Aritmética monetária com `Decimal` e saída com 2 casas. | Lote de 1 × 0.10 e 1 × 0.20 (preço inicial 0.30) → lance 0.30 aceito e alocações 0.10 e 0.20; lance `2550` devolvido como `2550.00`; soma das alocações = lance vencedor em 100% dos encerramentos. | CA-51 |
 | RNF-02 | Interoperabilidade | Formato único de erro. | 100% das respostas 4xx e 5xx de negócio em `application/problem+json` com os 8 campos do §10. | CA-52 |
 | RNF-03 | Confiabilidade — ordenação | Eventos da mesma negociação na mesma partição e envelope do kit. | 100% das mensagens publicadas (exceto DLT) com `key == aggregateId == negociacaoId`, `eventType` = tópico, `eventVersion` `"1.0"`, `source` `"negociacao-service"`, `timestamp` = relógio e `eventId` UUID distinto; 100% válidas contra `docs/negociacao/contratos/<topico>.schema.json`. | CA-53 |
 | RNF-04 | Manutenibilidade — modularidade | Dependências permitidas e estado só nas portas. | Nenhum import fora do §5 nos módulos de domínio; duas aplicações de `create_app` com repositórios diferentes não compartilham negociações. | CA-54 |
@@ -1653,7 +1653,7 @@ Respostas fora do catálogo: rota inexistente (404) e método não permitido (40
 ```gherkin
 # CA-51
 Cenário: Exatidão decimal
-  Dado o leilão L4 aberto com itens OF-A (1.00 × 0.10 = 0.10, 0.3333) e OF-B (1.00 × 0.20 = 0.20, 0.6667), precoInicial 0.30 e incrementoMinimo 0.01, com as duas reservas confirmadas
+  Dado o leilão L4 aberto com itens OF-A (1 × 0.10 = 0.10, 0.3333) e OF-B (1 × 0.20 = 0.20, 0.6667), precoInicial 0.30 e incrementoMinimo 0.01, com as duas reservas confirmadas
   Quando token(BUYER, COMP-X) envia {"valor": 0.30}
   Então a resposta é 201 com valor 0.30
   Quando L4 é encerrado com esse lance
@@ -1811,12 +1811,13 @@ Regras do professor citadas: P1 (o leilão existe quando a demanda supera a ofer
 | D51 | Decisão (Caio, 2026-12-05) | Banco da demonstração | Na demonstração e no CI, o PostgreSQL carrega na primeira subida o script do Banco (`services/mercado-service/tests/bdsd/01_estrutura.sql`, idêntico ao `01_estrutura.sql` de `zzMaverick/BDSD`), o `demo/001_negociacao.sql` e o `demo/init.sql`, com a role `svc_negociacao`, as permissões pedidas na BDSD#13 e um produto (`d0000000-0000-4000-8000-000000000002`, "Milho em grão"), porque `produto_id` tem FK para `public.produto`. O arquivo é lido da pasta do Mercado, sem cópia. |
 | D52 | Decisão (Caio, 2026-12-05) | `produtoId` UUID | O `produtoId` de `leilao_iniciado` e `modo_negociacao_definido` precisa ser UUID; fora disso, o evento vai para a `negociacao.dlt` como `EVENTO_INVALIDO` (RN-20). Motivo: a FK para `public.produto` recusaria o valor só ao gravar. O Mercado publica UUID desde a ESP-MRC-001 v0.19 (PR-09). |
 | D53 | Decisão (Caio, 2026-12-05) | Validação de 26 a 29/11 | `validacao/` fica como registro do teste integrado e da validação operacional no modelo antigo (schema `negociacao`); rodar de novo exige o banco do kit com as tabelas do `public`. |
+| D54 | Decisão (Caio, 2026-12-05) | Quantidade inteira | A quantidade passa a inteiro nos eventos consumidos e publicados, na API e no banco (`INT`), até `2147483647`, como no Mercado (ESP-MRC-001 v0.19, DG-71). `60.00` é aceito como 60; `60.5` é inválido. Motivo: o Mercado e o `public` do Banco usam inteiro; as colunas de quantidade das tabelas pedidas na BDSD#13 também passam a `INT`. |
 | PR-04 | Premissa (derivada) | Aceite e vez | Só a parte da vez aceita (aceita a proposta da outra parte); o aceite exige reserva confirmada, para não fechar venda sem estoque reservado; o prazo de 48 h conta da última proposta. |
-| PR-05 | Premissa (alinhamento) | Quantidade | Decimal com até 2 casas, como no Fornecimento (`NUMERIC(12,2)`) e no Pedidos; o DR-BD-002 usa inteiro (INT-NEG-06). |
+| PR-05 | Premissa (alinhamento) | Quantidade | Inteiro, como no Mercado e nas colunas `INT` do `public` do Banco (D54). O Pedidos aceita inteiro na quantidade que recebe. |
 | PR-06 | Premissa (alinhamento) | `valorUnitario` no leilão | `valorTotal / quantidade` de cada alocação, com 2 casas; `valorTotal` é o valor que vale (RN-11). O Pedidos grava os dois sem recalcular (ESP-PED-001 RN-09). |
 | PR-07 | Premissa (Identity, revisão `800f2d8`) | Tokens de serviço | `client_id` e `token_use = "service"` são ignorados; o token vale pelo `tenant_id` e `active_scope`, como os demais. Sem tolerância (`leeway`) na expiração. |
 | PR-08 | Premissa (UX-04) | Tela de negociação | A API devolve prazos absolutos do servidor (`dataInicio`, `dataFim`, `expiraEm`), `agora` e `acoesPermitidas`, para a tela calcular a contagem regressiva e habilitar as ações. |
-| PR-09 | Premissa (alinhamento, ESP-MRC-001 v0.19) | IDs em UUID e quantidades inteiras do Mercado | Desde 2026-12-05 (ESP-MRC-001 v0.19, revisões `b902bb0` e `0ae4d8d`), o Mercado publica IDs de negócio em UUID e quantidades inteiras. Ambos são compatíveis com o contrato atual deste serviço (IDs string de 1 a 64 caracteres e quantidades numéricas com até 2 casas, `Decimal`); a troca da quantidade para inteiro fica para a adaptação ao schema `public` do Banco (INT-NEG-06). |
+| PR-09 | Premissa (alinhamento, ESP-MRC-001 v0.19) | IDs em UUID e quantidades inteiras do Mercado | Desde 2026-12-05 (ESP-MRC-001 v0.19, revisões `b902bb0` e `0ae4d8d`), o Mercado publica IDs de negócio em UUID e quantidades inteiras. Os IDs são compatíveis com o contrato deste serviço (IDs string de 1 a 64 caracteres; `produtoId` UUID pela D52), e a quantidade passou a inteiro na v1.10 (D54). |
 | INT-NEG-01 | Questão de integração → **Pedidos** (Daniel) | `negociacao_fechada` e pedidos temporários | **Fechada (2026-11-19):** a ESP-PED-001 v2.1 consome `pedido_temporario_solicitado`, cria um pedido por oferta (`UNIQUE(negociacao_id, fornecimento_id)`), aceita `alocacoes` e os status `RECUSADO` e `EXPIRADO`, e cancela os pedidos fora de `alocacoes`. Ajustes deste lado na D42. |
 | INT-NEG-02 | Questão de integração → **Pedidos** (Daniel) | `pedido_atualizado` | **Fechada (2026-11-19):** o Pedidos publica `negociacaoId`, `fornecimentoId` e `reservaSituacao` em toda versão (D30). |
 | INT-NEG-03 | Questão de integração → **Mercado** (Brunno) | Abertura das negociações | **Fechada (2026-11-19), em resposta à INT-MRC-01 da ESP-MRC-001:** (a) aceito: abre as negociações consumindo `leilao_iniciado` e `modo_negociacao_definido` (D33, D34, D40); (b) aceito (D35); (c) aceito (D33); (d) aceito (D36); (e) aceito, com recálculo proporcional (D37); (f) aceito no lance e no fechamento do leilão (D38); (g) aceito (D33); (h) mantido. Também: `tipo` `VENDA_DIRETA` e `compradorId` nulo fora de `ENCERRADO` (D42). |
@@ -1827,7 +1828,7 @@ Regras do professor citadas: P1 (o leilão existe quando a demanda supera a ofer
 | INT-NEG-08 | Questão de integração → **UX/UI** | Tela de negociação | A tela usa consulta periódica (D12), `agora`, `acoesPermitidas`, prazos absolutos e `"OCULTO"`; a referência UX-04 mostra "leilão reverso" e "selecionar fornecedor", que não existem neste serviço. Situação: **decidida neste serviço** (contrato fechado no §7.2, D12, D14 e PR-08; o aviso ao grupo de UX/UI é dependência externa de tela e não muda o comportamento especificado). |
 | INT-NEG-09 | Questão de integração → **Demanda** | Nenhuma dependência | Este serviço não consome eventos da Demanda; o cancelamento de demanda não afeta leilão (D13). Situação: **encerrada (2026-11-16)**, decidida na D13. |
 | INT-NEG-10 | Questão → **professor** | Confirmação de regras | Confirmar que o lance é o valor total do lote (D28) e o rateio pela participação no valor (D36). **Decidida (Caio, 2026-11-25):** mantidos o lance pelo valor total do lote (D28), o rateio pelo valor de cada oferta (D36, depois ajustada para a proporção exata) e as contrapropostas com prazo de 48 h (D20). |
-| INT-NEG-11 | Questão → **QA** | Gate G1 | Submeter esta ESP ao gate G1 e combinar a suíte de aceitação em memória (§5.1) e a de integração (CA-55 a CA-61). Situação: **submetida ao gate G1 (v1.7 em 2026-11-29; atualizada na v1.8 e na v1.9 em 2026-12-05)**, com 210 testes automatizados em `services/negociacao-service/tests/`, 11 testes de fluxo real na demonstração (`tests/test_fluxo_real.py`), validação operacional (`services/negociacao-service/validacao/relatorio-operacional.md`) e teste integrado aprovado com Mercado e Pedidos (`services/negociacao-service/validacao/relatorio-integrado.md`). |
+| INT-NEG-11 | Questão → **QA** | Gate G1 | Submeter esta ESP ao gate G1 e combinar a suíte de aceitação em memória (§5.1) e a de integração (CA-55 a CA-61). Situação: **submetida ao gate G1 (v1.7 em 2026-11-29; atualizada na v1.8 e na v1.10 em 2026-12-05)**, com 216 testes automatizados em `services/negociacao-service/tests/`, 11 testes de fluxo real na demonstração (`tests/test_fluxo_real.py`), validação operacional (`services/negociacao-service/validacao/relatorio-operacional.md`) e teste integrado aprovado com Mercado e Pedidos (`services/negociacao-service/validacao/relatorio-integrado.md`). |
 | INT-NEG-12 | Questão de integração → **Mercado** (Brunno) | Tamanho dos IDs | O Mercado aceita `produtoId`, `fornecimentoId`, `fornecedorId`, `compradorId` e `demandaId` com até 128 caracteres; este serviço e o Pedidos, até 64, o tamanho das colunas de ID no banco do kit da Infra (`database/01-init.sql`, `VARCHAR(64)`). Proposta: o Mercado limitar a 64. Até lá, evento com ID maior vai para `negociacao.dlt` (§7.3). **Fechada (2026-11-22):** o Mercado limitou esses IDs a 64 caracteres na ESP-MRC-001 v0.6 (DG-55, issue #7). |
 | INT-NEG-13 | Questão de integração → **Pedidos** (Daniel) | Fechamento recusado | Resposta à pendência do README do Pedidos: não há republicação automática de `negociacao_fechada` recusado com `FECHAMENTO_INCOMPATIVEL` (D41); a correção é manual, pela operação, e a recusa é identificada pela `pedidos.dlt`. Situação: **fechada** em 2026-11-19 com o Daniel. |
 | INT-NEG-14 | Questão de integração → **Mercado** (Brunno) | Compra pelo preço anunciado | Hoje o comprador compra pelo preço anunciado aceitando a primeira proposta (D34), e o aceite com reserva `PENDENTE` → `409 RESERVA_PENDENTE` (RN-13). Se ele sair antes de confirmar, a direta fica `ABERTO` até expirar (48 h), com o estoque reservado. Opções: (a) a tela chama `aceitar` quando a reserva confirma, sem mudar esta ESP; (b′) aceite antecipado: o aceite com reserva `PENDENTE` é registrado e a negociação fecha sozinha quando a reserva confirma, só nesta ESP; (b) campo `compraImediata` no pedido ao Mercado e no `modo_negociacao_definido`, e a negociação aceita sozinha, nesta ESP e na ESP-MRC-001. Até a decisão vale a RN-13. A opção escolhida entra na v1. **Fechada (2026-11-25) com o Mercado:** opção (b), campo `compraImediata` (D46, RN-24). Publicado pelo Mercado na ESP-MRC-001 v0.8 (DG-58, RN-35). |
@@ -1882,3 +1883,4 @@ Pré-conferência do autor antes do gate G1; o QA confirma ou desmarca cada item
 | 1.7 | 2026-11-28 | Caio Almeida Oliveira | Revisão de prontidão para o gate G1 do QA (modelo ERS-LLM v1.2): status `"Em revisão (aguarda o gate G1 do QA)"`; exemplos JSON de `leilao_iniciado` e `modo_negociacao_definido` no §7.3 igualados aos arquivos de `docs/negociacao/contratos/*.exemplo.json` (com `incrementoMinimoPercentual: 1.00` e `compraImediata: false`) e validação comum do envelope completada com `aggregateId` (1–128 caracteres) e proibição de campos extras; árvore de arquivos e dependências de teste no §5 completadas com `app/documentacao.py`, `migracoes/versions/0002_idempotencia_texto.py` (§6.1), `demo/`, `tests/`, `validacao/` e `requirements-test.txt`; `CollectorRegistry` por aplicação e ordenação da outbox por chave detalhados no §5.1; opções de `jwt.decode` explicitadas no §7.1; remissões aos CAs compartilhados CA-62 e CA-63 no §8; varredura de termos vagos zerada (§13 e §14); INT-NEG-05, INT-NEG-08, INT-NEG-09 e INT-NEG-11 atualizadas no §13 e documentos relacionados alinhados à ESP-MRC-001 v0.12 (`5385dcf`). Sessão do grupo de consumidores de 10 s para 6 s, com heartbeat de 2 s (§5.1), para cumprir o RNF-12 depois de uma queda do broker. Sem mudança de regra de negócio, rota ou evento. |
 | 1.8 | 2026-12-05 | Caio Almeida Oliveira | Alinhamento da ESP ao código da `main`: métricas `/metrics` com os rótulos `service`, `method`, `path` e `status_code` (API-03 §7.2 e CA-50 §8); rastreamento OpenTelemetry (`app/adaptadores/telemetria.py`, dependências OTLP/FastAPI/AWS X-Ray e variáveis `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT` e `ENVIRONMENT` no §5, spans HTTP e `kafka.consume`, e propagação do header `traceparent` pela outbox e pelo cabeçalho Kafka sem alterar o envelope, §5.1 e §7.4); migração `0003_outbox_traceparent.py` (`outbox.traceparent` e prontidão exigindo versão `0003` ou posterior em `alembic_version`; §5, §5.1 e §6.1); migração `0001_negociacao.py` abortando com erro quando alguma tabela de exemplo do kit tem dados (§6.1 e D45); expurgo periódico a cada 1 h em tarefa própria (`NegociacaoRepositorio.expurgar`, lotes de 1000 por transação para `idempotency_keys`, `processed_events` e `outbox` confirmada; §5, §5.1 e §6.1); publicação da outbox em lote de até 100 eventos com prazo total de 5 s, confirmação em lote e reagendamento individual por item (§5.1); registro do commit `4d9947b` de 2026-12-03 (ADRs removidas como no Mercado e no Pedidos, P5 com rateio "dentro do valor total" e retirada da frase "sem consulta ao professor" em INT-NEG-10 e na v1.3); documentos relacionados atualizados para a ESP-MRC-001 v0.19 (`0ae4d8d`), premissa PR-09 sobre a compatibilidade com IDs em UUID e quantidades inteiras (troca para inteiro adiada para a adaptação ao `public` do Banco) e contagem de testes atualizada na INT-NEG-11 (206 automatizados e 11 de fluxo real). Conexão Kafka com `SASL_SSL` (issue #53, RNF-20 do kit): cinco variáveis de segurança no §5, as mesmas opções no produtor e no consumidor. Sem mudança de regra de negócio, rota ou contrato de eventos. |
 | 1.9 | 2026-12-05 | Caio Almeida Oliveira | Tabelas no `public` do grupo de Banco (D49 a D53): `processo_negociacao` mais as 7 `negociacao_*` da BDSD#13 (§6.1), sem Alembic nem `MIGRATION_DATABASE_URL` (§5), `/health/ready` conferindo as tabelas (§5.1), `produtoId` UUID nos eventos consumidos (§7.3 e schemas de `leilao_iniciado` e `modo_negociacao_definido`), RNF-11 e CA-60 sem schema próprio, D4 e D45 revistas, INT-NEG-06 apontando a BDSD#13. |
+| 1.10 | 2026-12-05 | Caio Almeida Oliveira | Quantidade inteira, como no Mercado (D54): §4, validação dos eventos (§7.3), exemplos e critérios de aceitação com quantidades inteiras, colunas `INT` nas tabelas da BDSD#13 (§6.1), PR-05 e PR-09 revistas; schemas de `leilao_iniciado`, `modo_negociacao_definido`, `negociacao_fechada` e `pedido_temporario_solicitado` com quantidade `integer`. |

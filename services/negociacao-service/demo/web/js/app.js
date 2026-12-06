@@ -40,7 +40,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const brl = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const num = (v, casas = 2) => v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
 // shortcut: a API não devolve a unidade; a demo só usa toneladas.
-const qtd = (v) => `${num(v)} t`;
+const qtd = (v) => `${num(v, 0)} t`;
 const data = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) : '—');
 const curto = (id) => `…${String(id).slice(-4)}`;
 // produto da carga da demo (demo/init.sql)

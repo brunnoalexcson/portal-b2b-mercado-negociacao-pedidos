@@ -97,6 +97,7 @@ def test_ca01_leilao_aberto_pelo_mercado():
         "quantidade": D("15.00"),
         "precoUnitario": D("130.00"),
     }
+    assert [type(m["payload"]["quantidade"]) for _, m in mensagens] == [int, int]
 
 
 def test_ca02_evento_repetido_negociacao_ja_conhecida_e_modo_de_leilao():
@@ -232,6 +233,8 @@ def test_ca09_todas_as_reservas_confirmadas():
     detalhe = corpo(amb.get(f"/api/v1/negociacoes/{L1}", "BUYER", COMP_X))
     assert detalhe["status"] == "ABERTO"
     assert detalhe["quantidadeTotal"] == D("20.00")
+    # o JSON lido devolve int só se a API escreveu a quantidade sem casas
+    assert [type(q) for q in (detalhe["quantidadeTotal"], *(o["quantidade"] for o in detalhe["ofertas"]))] == [int] * 3
     assert detalhe["precoInicial"] == D("2550.00")
     assert detalhe["incrementoMinimo"] == D("25.50")
     assert [o["participacao"] for o in detalhe["ofertas"]] == [D("0.2353"), D("0.7647")]

@@ -262,7 +262,7 @@ def main():
         aloc_direta = fechada_direta["alocacoes"][0]
         conferir(
             "negociacao_fechada da direta (status, quantidade, valorUnitario, valorTotal)",
-            ("ENCERRADO", D("10.00"), D("125.00"), D("1250.00")),
+            ("ENCERRADO", 10, D("125.00"), D("1250.00")),
             (fechada_direta["status"], aloc_direta["quantidade"],
              aloc_direta["valorUnitario"], aloc_direta["valorTotal"]),
         )
@@ -327,7 +327,7 @@ def main():
             5,
             "Leilão: abertura, reservas e recálculo do lote (passos 14 e 15)",
             "Publica leilao_iniciado com 2 ofertas (600.00 + 1950.00 = 2550.00), confirma a oferta A e recusa a "
-            "oferta B, abrindo o leilão com o lote recalculado para 5.00 t, preço inicial 600.00 e incremento 6.00.",
+            "oferta B, abrindo o leilão com o lote recalculado para 5 t, preço inicial 600.00 e incremento 6.00.",
         )
         leilao_id = str(uuid4())
         oferta_a = f"oferta-a-{popular.SUFIXO}"
@@ -346,7 +346,7 @@ def main():
         leilao_ab = aguardar_negociacao(cliente, leilao_id, tok_comprador_a, "ABERTO")
         conferir(
             "lote recalculado (quantidadeTotal, precoInicial, incrementoMinimo)",
-            (D("5.00"), D("600.00"), D("6.00")),
+            (5, D("600.00"), D("6.00")),
             (leilao_ab["quantidadeTotal"], leilao_ab["precoInicial"], leilao_ab["incrementoMinimo"]),
         )
         conferir(
@@ -497,10 +497,10 @@ def main():
                  ("ENCERRADO", popular.OUTRO, "demanda-b"),
                  (fechada_curto["status"], fechada_curto["compradorId"], fechada_curto["demandaId"]))
         conferir("rateio oferta A (quantidade, valorUnitario, valorTotal)",
-                 (D("5.00"), D("122.35"), D("611.76")),
+                 (5, D("122.35"), D("611.76")),
                  (aloc_a["quantidade"], aloc_a["valorUnitario"], aloc_a["valorTotal"]))
         conferir("rateio oferta B (quantidade, valorUnitario, valorTotal)",
-                 (D("15.00"), D("132.55"), D("1988.24")),
+                 (15, D("132.55"), D("1988.24")),
                  (aloc_b["quantidade"], aloc_b["valorUnitario"], aloc_b["valorTotal"]))
         conferir("soma das alocações do rateio", D("2600.00"), aloc_a["valorTotal"] + aloc_b["valorTotal"])
         onde_conferir(
