@@ -137,7 +137,7 @@ def _modo_negociacao_definido(p):
     if not isinstance(compra_imediata, bool):
         _invalido("payload.compraImediata")
     return {
-        **payload, "produtoId": _texto(p, "produtoId", "payload"),
+        **payload, "produtoId": _uuid(p, "produtoId", "payload"),
         "compradorId": _texto(demanda, "compradorId", "payload.demandas[0]"),
         "fornecimentoId": _texto(oferta, "fornecimentoId", "payload.ofertas[0]"),
         "fornecedorId": _texto(oferta, "fornecedorId", "payload.ofertas[0]"),
@@ -205,7 +205,7 @@ def _leilao_iniciado(p):
     if encerra <= inicia:
         _invalido("payload.encerraEm")
     return {
-        "negociacaoId": _uuid(p, "negociacaoId", "payload"), "produtoId": _texto(p, "produtoId", "payload"),
+        "negociacaoId": _uuid(p, "negociacaoId", "payload"), "produtoId": _uuid(p, "produtoId", "payload"),
         "quantidadeTotal": _numero(p, "quantidadeTotal", "payload", MAX_QUANTIDADE),
         "precoInicial": _numero(p, "precoInicial", "payload", MAX_VALOR),
         "incrementoMinimo": _numero(p, "incrementoMinimo", "payload", MAX_VALOR),

@@ -22,8 +22,8 @@ x-app: &app
     timeout: 3s
     retries: 30
   depends_on:
-    migrar:
-      condition: service_completed_successfully
+    db:
+      condition: service_healthy
     topicos:
       condition: service_completed_successfully
     identity:
@@ -38,7 +38,10 @@ services:
       POSTGRES_PASSWORD: negociacao_demo_admin
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./demo/init.sql:/docker-entrypoint-initdb.d/01-negociacao.sql:ro
+      # mesmo script do Banco (zzMaverick/BDSD) que o Mercado usa nos testes, a tabela do Banco e a carga da demo
+      - ../mercado-service/tests/bdsd/01_estrutura.sql:/docker-entrypoint-initdb.d/01-estrutura.sql:ro
+      - ./demo/001_negociacao.sql:/docker-entrypoint-initdb.d/02-negociacao.sql:ro
+      - ./demo/init.sql:/docker-entrypoint-initdb.d/03-demo.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "demo_admin", "-d", "portal_b2b"]
       interval: 2s
@@ -76,17 +79,6 @@ services:
         done
     depends_on:
       broker:
-        condition: service_healthy
-
-  migrar:
-    build:
-      context: .
-      target: runtime
-    command: ["python", "-m", "alembic", "upgrade", "head"]
-    environment:
-      MIGRATION_DATABASE_URL: postgresql://portal_ddl:negociacao_demo_ddl@db:5432/portal_b2b
-    depends_on:
-      db:
         condition: service_healthy
 
   identity:
@@ -161,7 +153,7 @@ services:
       NEGOCIACAO_API_URL: http://gateway:8080
       NEGOCIACAO_IDENTITY_URL: http://identity:8000
       DATABASE_URL: postgresql://svc_negociacao:negociacao_demo_app@db:5432/portal_b2b
-      # administrador da demo, para o teste da migração 0001 criar um banco descartável
+      # administrador da demo, para o teste da prontidão tirar e devolver o acesso a uma tabela
       NEGOCIACAO_ADMIN_URL: postgresql://demo_admin:negociacao_demo_admin@db:5432/portal_b2b
       KAFKA_BOOTSTRAP_SERVERS: broker:9092
     command: ["python", "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "tests/test_fluxo_real.py"]

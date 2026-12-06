@@ -8,7 +8,8 @@ Implementação da [ESP-NEG-001](../../docs/negociacao/requisitos.md). Esta vers
 - `app/contratos.py`: validação dos corpos HTTP e dos eventos consumidos e montagem dos publicados. `app/http.py`: rotas, JWT, RFC 7807, correlação e métricas. `app/documentacao.py`: textos, esquemas e exemplos do `/docs`.
 - `app/main.py`: `create_app`, `executar_prazos` e `criar_app_real`.
 - `app/adaptadores/`: PostgreSQL (psycopg 3, pool ≤ 5), Kafka (outbox, publicador, consumidor, DLT) e JWKS.
-- `migracoes/versions/0001_negociacao.py`: schema `negociacao`, executado com a role `portal_ddl`.
+- Banco: as tabelas são as do `public` do grupo de Banco. Cada negociação é uma linha em `public.processo_negociacao`, e o resto fica nas 7 tabelas `negociacao_*` de [`demo/001_negociacao.sql`](demo/001_negociacao.sql), o arquivo pedido na [zzMaverick/BDSD#13](https://github.com/zzMaverick/BDSD/issues/13). O serviço não cria tabelas.
+- `validacao/`: teste integrado com o kit e validação operacional de 26 a 29/11, no modelo antigo (schema `negociacao`). Fica como registro e não roda mais sem mudar o banco do kit.
 
 ## Testes
 
@@ -26,13 +27,13 @@ docker compose -f compose.demo.yml run --build --rm --no-deps teste
 
 ## Demonstração local
 
-Subir banco, Redpanda com os 7 tópicos, migração, emissor de tokens de teste, duas réplicas, gateway e Redpanda Console:
+Subir banco, Redpanda com os 7 tópicos, emissor de tokens de teste, duas réplicas, gateway e Redpanda Console:
 
 ```bash
 docker compose -f compose.demo.yml up -d --build --wait gateway console
 ```
 
-O `--wait` só termina quando as duas réplicas respondem `/health/ready`. O `demo/init.sql` cria as tabelas de exemplo do kit no schema `negociacao` para a migração provar que as apaga (D45). Os dados e as credenciais valem só para a demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
+O `--wait` só termina quando as duas réplicas respondem `/health/ready`. Na primeira subida, o PostgreSQL carrega o script do Banco (`services/mercado-service/tests/bdsd/01_estrutura.sql`, o mesmo do repositório `zzMaverick/BDSD`), o `demo/001_negociacao.sql` e o `demo/init.sql`, que cria a role `svc_negociacao` com as permissões pedidas na BDSD#13 e o produto da demonstração (o `produto_id` tem FK para `public.produto`). Os dados e as credenciais valem só para a demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
 
 - API e `/docs` em [localhost:18106/docs](http://localhost:18106/docs).
 - Redpanda Console em [localhost:18086](http://localhost:18086).
@@ -186,7 +187,7 @@ O mesmo leilão curto sem nenhum lance, ou com uma oferta sem resposta da reserv
 
 ## Conectar ao kit da turma
 
-O [override do Compose](compose.negociacao.yml) troca o build de `app1-negociacao` e `app2-negociacao` por este projeto e acrescenta `negociacao-migrate`; as réplicas só sobem depois da migração. Informe `NEGOCIACAO_PROJECT_DIR` (caminho absoluto desta pasta), `NEGOCIACAO_DATABASE_URL` (role `svc_negociacao`) e `NEGOCIACAO_MIGRATION_DATABASE_URL` (role `portal_ddl`), como em [.env.example](.env.example). O tópico `pedido_temporario_solicitado` ainda precisa ser criado no kit (issue #3 do kit, aberta pelo Pedidos).
+O [override do Compose](compose.negociacao.yml) troca o build de `app1-negociacao` e `app2-negociacao` por este projeto. Informe `NEGOCIACAO_PROJECT_DIR` (caminho absoluto desta pasta) e `NEGOCIACAO_DATABASE_URL` (role `svc_negociacao`), como em [.env.example](.env.example). O banco do kit precisa ter as tabelas do `public` descritas em Estrutura; até lá, `/health/ready` responde 503. O tópico `pedido_temporario_solicitado` ainda precisa ser criado no kit (issue #3 do kit, aberta pelo Pedidos).
 
 ## Deploy na AWS (ambiente de integração do kit)
 
@@ -197,7 +198,6 @@ O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DAT
 | Variável | Sem ela |
 |---|---|
 | `JWKS_URL` | Usa `http://usuarios-service:8101/.well-known/jwks.json` (Identity na rede interna da AWS) |
-| `MIGRATION_DATABASE_URL` (role `portal_ddl`) | O container não migra; a Infra precisa aplicar as migrações `0001` e `0002` |
 | `KAFKA_GROUP_ID` | `negociacao-service-v1` |
 | `KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` (demo e CI). No cluster seguro da Infra, use `SASL_SSL` |
 | `KAFKA_SASL_MECHANISM` | `SCRAM-SHA-256` (usada com `SASL_SSL` ou `SASL_PLAINTEXT`) |
@@ -205,6 +205,6 @@ O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DAT
 | `KAFKA_SASL_PASSWORD` | Obrigatória com `SASL_SSL` ou `SASL_PLAINTEXT`; sem ela, o container não sobe (não aparece em logs nem em mensagens de erro) |
 | `KAFKA_SSL_CAFILE` | Sem ela, com `SSL` ou `SASL_SSL`, usa os certificados do sistema; no kit, `/etc/portal-certs/ca.crt` |
 
-Quando `MIGRATION_DATABASE_URL` existe, o container roda `alembic upgrade head` antes de subir. Uma trava no banco serializa as duas réplicas.
+O container não cria tabelas: quem as cria no RDS é o grupo de Banco. Enquanto alguma das 8 tabelas não existe, ou o usuário não tem acesso a ela, `/health/ready` responde 503.
 
 O tópico `pedido_temporario_solicitado` ainda não está entre os oficiais do kit: até a Infra criá-lo, a abertura das negociações não chega ao Pedidos.
