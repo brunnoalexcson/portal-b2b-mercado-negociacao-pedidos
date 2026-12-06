@@ -25,6 +25,8 @@ API = os.getenv("NEGOCIACAO_API_URL", "http://gateway:8080")
 IDENTITY = os.getenv("NEGOCIACAO_IDENTITY_URL", "http://identity:8000")
 KAFKA = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "broker:9092")
 SUFIXO = uuid4().hex[:6]
+# produto da carga da demo (demo/init.sql); o produto_id tem FK para public.produto
+MILHO = "d0000000-0000-4000-8000-000000000002"
 COMPRADOR, OUTRO, FORNECEDOR = f"comprador-a-{SUFIXO}", f"comprador-b-{SUFIXO}", f"fornecedor-x-{SUFIXO}"
 
 
@@ -37,7 +39,7 @@ def evento(topico, fonte, chave, payload):
 def direta(negociacao_id, compra_imediata):
     """modo_negociacao_definido como o Mercado publica (ESP-MRC-001 §7.4)."""
     return evento("modo_negociacao_definido", "mercado-service", negociacao_id, {
-        "negociacaoId": negociacao_id, "modo": "VENDA_DIRETA", "produtoId": f"milho-{SUFIXO}", "unidade": "TON",
+        "negociacaoId": negociacao_id, "modo": "VENDA_DIRETA", "produtoId": MILHO, "unidade": "TON",
         "quantidadeTotal": Decimal("10.00"), "valorReferencia": Decimal("1300.00"),
         "demandas": [{"demandaId": f"demanda-a-{SUFIXO}", "demandaOrigemId": None, "compradorId": COMPRADOR,
                       "quantidade": Decimal("10.00"), "precoMaximo": Decimal("135.00"),
@@ -130,7 +132,7 @@ def leilao(negociacao_id, minutos):
     itens = [(f"oferta-a-{SUFIXO}", FORNECEDOR_A, "5.00", "120.00", "600.00", "0.2353", "Rio Verde"),
              (f"oferta-b-{SUFIXO}", FORNECEDOR_B, "15.00", "130.00", "1950.00", "0.7647", "Jataí")]
     return evento("leilao_iniciado", "mercado-service", negociacao_id, {
-        "negociacaoId": negociacao_id, "sugestaoId": str(uuid4()), "produtoId": f"milho-{SUFIXO}", "unidade": "TON",
+        "negociacaoId": negociacao_id, "sugestaoId": str(uuid4()), "produtoId": MILHO, "unidade": "TON",
         "quantidadeTotal": Decimal("20.00"), "precoInicial": Decimal("2550.00"), "incrementoMinimo": Decimal("25.50"),
         "incrementoMinimoPercentual": Decimal("1.00"),
         "itens": [{"fornecimentoId": oferta, "fornecedorId": fornecedor, "quantidade": Decimal(quantidade),

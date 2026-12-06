@@ -1,15 +1,13 @@
--- Roles e senhas exclusivas do ambiente de demonstração.
-CREATE ROLE portal_ddl LOGIN PASSWORD 'negociacao_demo_ddl';
+-- Role e senha exclusivas do ambiente de demonstração.
 CREATE ROLE svc_negociacao LOGIN PASSWORD 'negociacao_demo_app';
-CREATE SCHEMA negociacao AUTHORIZATION portal_ddl;
-GRANT USAGE ON SCHEMA negociacao TO svc_negociacao;
 
--- Imitação das tabelas de exemplo que o kit cria no schema, para a migração 0001 provar que as apaga.
--- No kit (database/01-init.sql) elas também são criadas como portal_ddl, dona do schema.
-SET ROLE portal_ddl;
-CREATE TABLE negociacao.negociacao (id serial PRIMARY KEY, descricao text);
-CREATE TABLE negociacao.lance (id serial PRIMARY KEY, negociacao_id integer REFERENCES negociacao.negociacao(id),
-                               valor numeric);
-CREATE TABLE negociacao.idempotency_keys (chave text PRIMARY KEY);
-CREATE TABLE negociacao.processed_events (event_id text PRIMARY KEY);
-RESET ROLE;
+-- As mesmas permissões que a role terá no RDS do grupo de Banco.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.negociacao_detalhe, public.negociacao_oferta_leilao,
+    public.negociacao_lance, public.negociacao_proposta, public.negociacao_idempotency_keys,
+    public.negociacao_processed_events, public.negociacao_outbox TO svc_negociacao;
+GRANT SELECT, INSERT, UPDATE ON public.processo_negociacao TO svc_negociacao;
+
+-- Produto da demo e do teste de fluxo real: o produto_id da negociação tem FK para public.produto.
+INSERT INTO public.categoria_produto (id, nome) VALUES ('d0000000-0000-4000-8000-000000000001', 'Grãos');
+INSERT INTO public.produto (id, categoria_id, nome, unidade_medida)
+    VALUES ('d0000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000001', 'Milho em grão', 'TON');

@@ -50,7 +50,7 @@ jobs:
       - name: Encerrar ambiente de teste
         if: always()
         run: |
-          docker compose -p negociacao-ci -f services/negociacao-service/compose.demo.yml logs --tail 40 migrar app1 app2
+          docker compose -p negociacao-ci -f services/negociacao-service/compose.demo.yml logs --tail 40 db app1 app2
           docker compose -p negociacao-ci -f services/negociacao-service/compose.demo.yml down --volumes
 
       - name: Configurar credenciais AWS

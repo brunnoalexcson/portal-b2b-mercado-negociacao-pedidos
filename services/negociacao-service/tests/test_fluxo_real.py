@@ -1,8 +1,6 @@
 """Fluxo real contra a stack de `compose.demo.yml`: Redpanda, PostgreSQL, outbox e duas réplicas atrás do gateway."""
 import asyncio
 import os
-import subprocess
-import sys
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -30,7 +28,8 @@ COMPRADOR = f"comprador-a-{SUFIXO}"
 FORNECEDOR = f"fornecedor-x-{SUFIXO}"
 FORNECEDOR_A = f"fornecedor-a-{SUFIXO}"
 FORNECEDOR_B = f"fornecedor-b-{SUFIXO}"
-PRODUTO = f"milho-{SUFIXO}"
+# produto da carga da demo (demo/init.sql); o produto_id tem FK para public.produto
+PRODUTO = "d0000000-0000-4000-8000-000000000002"
 OFERTA = f"oferta-x-{SUFIXO}"
 OFERTA_A = f"oferta-a-{SUFIXO}"
 OFERTA_B = f"oferta-b-{SUFIXO}"
@@ -314,7 +313,7 @@ def test_compra_imediata_com_cinco_entregas_repetidas():
 
     with psycopg.connect(DSN) as conexao:
         total_processados = conexao.execute(
-            "SELECT count(*) FROM negociacao.processed_events WHERE source = 'pedidos-service' AND event_id = %s",
+            "SELECT count(*) FROM public.negociacao_processed_events WHERE source = 'pedidos-service' AND event_id = %s",
             (event_id,),
         ).fetchone()[0]
         assert total_processados == 1
@@ -399,7 +398,7 @@ def test_contraproposta_idempotente_e_aceite_na_direta():
 
     with psycopg.connect(DSN) as conexao:
         total_propostas = conexao.execute(
-            "SELECT count(*) FROM negociacao.proposta WHERE negociacao_id = %s",
+            "SELECT count(*) FROM public.negociacao_proposta WHERE negociacao_id = %s",
             (negociacao_id,),
         ).fetchone()[0]
         assert total_propostas == 2
@@ -577,7 +576,7 @@ def test_lances_sigilo_eventos_e_persistencia_no_leilao():
     with psycopg.connect(DSN) as conexao:
         linhas = conexao.execute(
             "SELECT id::text, negociacao_id::text, comprador_id, valor, demanda_id, sequencia "
-            "FROM negociacao.lance WHERE negociacao_id = %s ORDER BY sequencia",
+            "FROM public.negociacao_lance WHERE negociacao_id = %s ORDER BY sequencia",
             (leilao_id,),
         ).fetchall()
     assert linhas == [
@@ -680,18 +679,18 @@ def test_expurgo_remove_apenas_registros_antigos():
 
     with psycopg.connect(DSN) as conexao:
         conexao.execute(
-            "INSERT INTO negociacao.idempotency_keys (escopo, hash_corpo, status, corpo, criado_em) "
+            "INSERT INTO public.negociacao_idempotency_keys (escopo, hash_corpo, status, corpo, criado_em) "
             "VALUES (%s, 'h1', 201, '{}', %s), (%s, 'h2', 201, '{}', %s)",
             (idem_antiga, agora - timedelta(hours=25), idem_recente, agora),
         )
         conexao.execute(
-            "INSERT INTO negociacao.processed_events (source, event_id, topico, processado_em) "
+            "INSERT INTO public.negociacao_processed_events (source, event_id, topico, processado_em) "
             "VALUES ('teste-expurgo', %s, 'lance_realizado', %s), "
             "('teste-expurgo', %s, 'lance_realizado', %s)",
             (ev_antigo, agora - timedelta(days=9), ev_recente, agora),
         )
         conexao.execute(
-            "INSERT INTO negociacao.outbox "
+            "INSERT INTO public.negociacao_outbox "
             "(event_id, topico, chave, envelope, proximo_envio, confirmado_em, criado_em) "
             "VALUES (%s, 'lance_realizado', 'k1', '{}'::jsonb, %s, %s, %s), "
             "(%s, 'lance_realizado', 'k2', '{}'::jsonb, %s, %s, %s), "
@@ -714,23 +713,23 @@ def test_expurgo_remove_apenas_registros_antigos():
     with psycopg.connect(DSN) as conexao:
         restantes_idem = {
             r[0] for r in conexao.execute(
-                "SELECT escopo FROM negociacao.idempotency_keys WHERE escopo = ANY(%s)",
+                "SELECT escopo FROM public.negociacao_idempotency_keys WHERE escopo = ANY(%s)",
                 ([idem_antiga, idem_recente],),
             ).fetchall()
         }
         restantes_ev = {
             r[0] for r in conexao.execute(
-                "SELECT event_id FROM negociacao.processed_events WHERE event_id = ANY(%s)",
+                "SELECT event_id FROM public.negociacao_processed_events WHERE event_id = ANY(%s)",
                 ([ev_antigo, ev_recente],),
             ).fetchall()
         }
         restantes_outbox = {
             str(r[0]) for r in conexao.execute(
-                "SELECT event_id FROM negociacao.outbox WHERE event_id = ANY(%s::uuid[])",
+                "SELECT event_id FROM public.negociacao_outbox WHERE event_id = ANY(%s::uuid[])",
                 ([outbox_antiga, outbox_recente, outbox_pendente],),
             ).fetchall()
         }
-        conexao.execute("DELETE FROM negociacao.outbox WHERE event_id = %s::uuid", (outbox_pendente,))
+        conexao.execute("DELETE FROM public.negociacao_outbox WHERE event_id = %s::uuid", (outbox_pendente,))
 
     assert restantes_idem == {idem_recente}
     assert restantes_ev == {ev_recente}
@@ -753,7 +752,7 @@ def test_outbox_mantem_a_ordem_da_mesma_chave():
     with psycopg.connect(DSN) as conexao:
         with conexao.cursor() as cursor:
             cursor.executemany(
-                "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
+                "INSERT INTO public.negociacao_outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
                 linhas,
             )
 
@@ -779,7 +778,7 @@ def test_outbox_escoa_mil_eventos_em_cinco_segundos():
     with psycopg.connect(DSN) as conexao:
         with conexao.cursor() as cursor:
             cursor.executemany(
-                "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
+                "INSERT INTO public.negociacao_outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
                 linhas,
             )
 
@@ -788,7 +787,7 @@ def test_outbox_escoa_mil_eventos_em_cinco_segundos():
     with psycopg.connect(DSN, autocommit=True) as conexao:
         while True:
             faltando = conexao.execute(
-                "SELECT count(*) FROM negociacao.outbox WHERE chave LIKE %s AND confirmado_em IS NULL",
+                "SELECT count(*) FROM public.negociacao_outbox WHERE chave LIKE %s AND confirmado_em IS NULL",
                 (f"{prefixo}%",),
             ).fetchone()[0]
             if faltando == 0 or time.monotonic() >= prazo:
@@ -800,25 +799,14 @@ def test_outbox_escoa_mil_eventos_em_cinco_segundos():
     print(f"outbox 1000 eventos escoados em {duracao:.3f}s")
 
 
-def test_migracao_0001_para_se_tabela_de_exemplo_tem_dados():
+
+def test_prontidao_cai_sem_acesso_a_uma_tabela_do_banco_e_volta():
     admin = os.environ["NEGOCIACAO_ADMIN_URL"]
-    banco = f"migracao_{SUFIXO}"
-    url = admin.rsplit("/", 1)[0] + f"/{banco}"
+    prontidao = lambda: httpx.get(f"{API}/health/ready", timeout=3).status_code  # noqa: E731
     with psycopg.connect(admin, autocommit=True) as conexao:
-        conexao.execute(f"CREATE DATABASE {banco}")
-    try:
-        with psycopg.connect(url) as conexao:
-            conexao.execute("CREATE SCHEMA negociacao")
-            conexao.execute("CREATE TABLE negociacao.processed_events (event_id text PRIMARY KEY)")
-            conexao.execute("INSERT INTO negociacao.processed_events VALUES ('do-kit')")
-
-        migracao = subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
-                                  env={**os.environ, "MIGRATION_DATABASE_URL": url}, capture_output=True, text=True)
-
-        assert migracao.returncode != 0
-        assert "negociacao.processed_events tem dados" in migracao.stderr
-        with psycopg.connect(url) as conexao:
-            assert conexao.execute("SELECT event_id FROM negociacao.processed_events").fetchall() == [("do-kit",)]
-    finally:
-        with psycopg.connect(admin, autocommit=True) as conexao:
-            conexao.execute(f"DROP DATABASE {banco} WITH (FORCE)")
+        conexao.execute("REVOKE SELECT ON public.negociacao_outbox FROM svc_negociacao")
+        try:
+            esperar(lambda: prontidao() == 503, limite=15)
+        finally:
+            conexao.execute("GRANT SELECT ON public.negociacao_outbox TO svc_negociacao")
+    esperar(lambda: prontidao() == 200, limite=15)

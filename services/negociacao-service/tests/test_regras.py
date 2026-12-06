@@ -224,6 +224,7 @@ def test_validar_evento_aceita_mensagens_validas_e_modo_leilao():
     ("payload.ofertas.0.precoUnitario", MAX_VALOR + D("0.01")),
     ("payload.produtoId", "x" * 65),
     ("payload.produtoId", "   "),
+    ("payload.produtoId", "milho-1"),
     ("payload.demandas.0.compradorId", "x" * 65),
     ("payload.ofertas.0.fornecimentoId", "x" * 65),
     ("payload.ofertas.0.fornecedorId", "x" * 65),
@@ -690,6 +691,7 @@ def test_validar_evento_leilao_iniciado_aceita_percentual_com_muitas_casas_e_zer
     ("payload.encerraEm", "2026-11-20T15:00:00"),
     ("payload.iniciaEm", "2026-11-20T12:00:00"),
     ("payload.itens.0.valorItem", REMOVER),
+    ("payload.produtoId", "milho-1"),
 ])
 def test_validar_evento_leilao_iniciado_recusa_casos_invalidos(caminho, valor):
     with pytest.raises(EventoInvalido):

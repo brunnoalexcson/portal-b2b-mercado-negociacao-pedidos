@@ -15,9 +15,6 @@ x-negociacao: &negociacao
     JWT_AUDIENCE: ${JWT_AUDIENCE:-b2b-platform}
     PORT: ${PORT:-8106}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
-  depends_on:
-    negociacao-migrate:
-      condition: service_completed_successfully
   networks: [portal-net]
 
 services:
@@ -25,11 +22,3 @@ services:
     <<: *negociacao
   app2-negociacao:
     <<: *negociacao
-  negociacao-migrate:
-    build: *negociacao-build
-    command: ["python", "-m", "alembic", "upgrade", "head"]
-    environment:
-      MIGRATION_DATABASE_URL: ${NEGOCIACAO_MIGRATION_DATABASE_URL:?Informe a DSN de portal_ddl}
-    depends_on:
-      - pg-primary
-    networks: [portal-net]

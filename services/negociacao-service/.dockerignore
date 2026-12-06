@@ -5,8 +5,6 @@
 !app/**
 !tests/
 !tests/**
-!migracoes/
-!migracoes/**
-!alembic.ini
+!demo/001_negociacao.sql
 !Dockerfile
 **/__pycache__

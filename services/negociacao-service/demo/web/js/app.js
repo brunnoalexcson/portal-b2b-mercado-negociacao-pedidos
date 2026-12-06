@@ -43,7 +43,8 @@ const num = (v, casas = 2) => v.toLocaleString('pt-BR', { minimumFractionDigits:
 const qtd = (v) => `${num(v)} t`;
 const data = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) : '—');
 const curto = (id) => `…${String(id).slice(-4)}`;
-const produto = (id) => (id.startsWith('milho-') ? 'Milho em grão' : id);
+// produto da carga da demo (demo/init.sql)
+const produto = (id) => (id === 'd0000000-0000-4000-8000-000000000002' ? 'Milho em grão' : id);
 const empresa = (id) => (id === null ? '—' : id === 'OCULTO' ? 'Oculto' : EMPRESAS[id] || `Empresa ${curto(id)}`);
 const centavos = (v) => Math.round(v * 100);
 const contagem = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
