@@ -1,15 +1,18 @@
 # ==============================================================================
-# Template de Deploy Automatico para Repositorios de Microsservicos (Portal B2B)
+# Deploy do mercado-service no ambiente de integracao da AWS
 #
-# INSTRUCOES PARA A EQUIPE:
-# 1. Copie este arquivo para `.github/workflows/deploy.yml` no repositorio do seu servico.
-# 2. Altere APENAS o valor de `SERVICE_NAME` abaixo para o nome exato do seu servico:
-#      usuarios-service | produtos-service | fornecimentos-service |
-#      demanda-service  | mercado-service  | negociacao-service    |
-#      pedidos-service  | logistica-service | transportadoras-service
-# 3. A Equipe de Infra configura os Secrets AWS no repositorio (ou na Organizacao).
-# 4. Todo push na branch `main` (ou execucao manual na aba Actions) faz deploy
-#    automatico em app1 e app2!
+# Baseado em docs/templates/deploy-microservico.yml do kit de infraestrutura
+# (Printf-PedroCardoso/portal-b2b-kit-infra, commit 517d1e5 de 03/12/2026): varredura
+# do Trivy com 0 CRITICAL (RNF-26) e rolling update app1 -> valida saude -> app2 (RFI-15).
+# Diferencas do modelo, como no deploy do Fornecimento:
+# 1. SERVICE_NAME: mercado-service.
+# 2. O repositorio tem tres servicos. O Dockerfile fica em services/mercado-service, e a
+#    imagem publicada e o alvo `runtime` dele.
+# 3. O deploy automatico so roda quando muda services/mercado-service ou este arquivo.
+#    Para rodar a mao: Actions -> "Deploy mercado-service (AWS Integracao)" -> Run workflow.
+# 4. O job de testes roda antes do build (issue #47): sem testes verdes, nao ha deploy.
+# 5. O trivy-action fica fixado pelo commit da tag v0.36.0, a mesma versao do modelo.
+# Os Secrets AWS_ACCESS_KEY_ID e AWS_SECRET_ACCESS_KEY sao cadastrados pela Infraestrutura.
 # ==============================================================================
 
 name: Deploy mercado-service (AWS Integracao)
@@ -25,23 +28,24 @@ on:
   workflow_dispatch:
 
 env:
-  # >>> ALTERE APENAS ESTA LINHA COM O NOME DO SEU SERVICO <<<
   SERVICE_NAME: mercado-service
+  # Pasta do Dockerfile do servico neste repositorio
+  CONTEXTO_BUILD: services/mercado-service
   AWS_REGION: us-east-2
   ENVIRONMENT: integracao
 
 jobs:
-  build-and-deploy:
-    name: Build ECR e Deploy em app1/app2
+  testes:
+    name: Testes do Mercado (suite, fluxo real e modelo do BDSD)
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout do codigo
         uses: actions/checkout@v4
 
-      # Issue #47: os testes rodam antes de qualquer passo da AWS; se algum falhar, nada e publicado.
-      # O build do servico `teste` (alvo `test` do Dockerfile) roda a suite do Mercado, e o `run`
-      # executa o fluxo real com PostgreSQL, Redpanda, Identity de demonstracao e as duas replicas.
+      # Issue #47: o build do servico `teste` (alvo `test` do Dockerfile) roda a suite do Mercado,
+      # e o `run` executa o fluxo real com PostgreSQL, Redpanda, Identity de demonstracao e as duas
+      # replicas, mais os testes sobre o modelo do BDSD (tests/test_bdsd.py).
       - name: Testar Mercado com PostgreSQL e Redpanda
         run: |
           docker compose -p mercado-ci -f services/mercado-service/compose.demo.yml up -d --build gateway
@@ -52,6 +56,15 @@ jobs:
         run: |
           docker compose -p mercado-ci -f services/mercado-service/compose.demo.yml logs --tail 40 migrar app1 app2
           docker compose -p mercado-ci -f services/mercado-service/compose.demo.yml down --volumes
+
+  build-and-deploy:
+    name: Build, Trivy Scan, Push ECR e Rolling Update (app1 -> app2)
+    needs: testes
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do codigo
+        uses: actions/checkout@v4
 
       - name: Configurar credenciais AWS
         uses: aws-actions/configure-aws-credentials@v4
@@ -64,7 +77,7 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build e Push da imagem Docker (tag imutavel)
+      - name: Build da imagem Docker (tag imutavel)
         id: build-image
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
@@ -72,88 +85,109 @@ jobs:
           IMAGE_TAG="run-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
           FULL_IMAGE="${ECR_REGISTRY}/portal-b2b/${SERVICE_NAME}:${IMAGE_TAG}"
           echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "full_image=${FULL_IMAGE}" >> "$GITHUB_OUTPUT"
 
           echo "==> Buildando ${FULL_IMAGE}..."
-          docker build --target runtime -t "${FULL_IMAGE}" services/mercado-service
+          docker build --target runtime -t "${FULL_IMAGE}" "${CONTEXTO_BUILD}"
 
-          echo "==> Enviando para o ECR..."
+      - name: Varredura de vulnerabilidades com Trivy — 0 CRITICAL (RNF-26)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.build-image.outputs.full_image }}
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: "CRITICAL"
+
+      - name: Push da imagem aprovada para o Amazon ECR (INF-09)
+        env:
+          FULL_IMAGE: ${{ steps.build-image.outputs.full_image }}
+        run: |
+          echo "==> Enviando ${FULL_IMAGE} para o ECR..."
           docker push "${FULL_IMAGE}"
 
-      - name: Disparar deploy em app1 e app2 via AWS SSM
+      - name: Rolling Update sequencial via AWS SSM (app1 -> valida saude -> app2) (RFI-15)
         env:
           IMAGE_TAG: ${{ steps.build-image.outputs.image_tag }}
         run: |
-          echo "==> Enviando comando de deploy para app1 e app2..."
-          COMMAND_ID=$(aws ssm send-command \
-            --document-name "AWS-RunShellScript" \
-            --targets "Key=tag:Ambiente,Values=${ENVIRONMENT}" "Key=tag:Role,Values=Application" \
-            --comment "Deploy ${SERVICE_NAME}:${IMAGE_TAG} (GitHub Actions)" \
-            --parameters "commands=[\"/opt/portal-b2b/scripts/aws-deploy-service.sh ${SERVICE_NAME} ${IMAGE_TAG}\"]" \
-            --query "Command.CommandId" \
-            --output text)
-
-          echo "SSM Command ID: ${COMMAND_ID}"
-
-          # Aguarda conclusao em todas as instancias (timeout ~3 min)
-          for i in $(seq 1 36); do
-            STATUSES=$(aws ssm list-command-invocations \
-              --command-id "${COMMAND_ID}" \
-              --query "CommandInvocations[].Status" \
+          deploy_node() {
+            local NODE_LABEL="$1"
+            local INSTANCE_ID
+            INSTANCE_ID=$(aws ec2 describe-instances \
+              --region "${AWS_REGION}" \
+              --filters \
+                "Name=tag:Ambiente,Values=${ENVIRONMENT}" \
+                "Name=tag:Role,Values=Application" \
+                "Name=tag:Node,Values=${NODE_LABEL}" \
+                "Name=instance-state-name,Values=running" \
+              --query "Reservations[0].Instances[0].InstanceId" \
               --output text)
 
-            echo "[Tentativa ${i}/36] Status nas EC2: ${STATUSES:-Aguardando...}"
-
-            if [[ -n "${STATUSES}" ]] && ! echo "${STATUSES}" | grep -qE "Pending|InProgress|Delayed"; then
-              break
+            if [[ -z "${INSTANCE_ID}" || "${INSTANCE_ID}" == "None" ]]; then
+              echo "==> [${NODE_LABEL}] Instancia parada/ausente no ambiente '${ENVIRONMENT}'; pulando."
+              return 0
             fi
-            sleep 5
-          done
 
-          # Imprime os logs de app1 e app2 direto na aba Actions do GitHub
-          FAILED=0
-          INSTANCE_IDS=$(aws ssm list-command-invocations \
-            --command-id "${COMMAND_ID}" \
-            --query "CommandInvocations[].InstanceId" \
-            --output text)
-
-          if [[ -z "${INSTANCE_IDS}" ]]; then
-            echo "ERRO: Nenhuma instancia EC2 encontrada com tags Ambiente=${ENVIRONMENT} e Role=Application."
-            exit 1
-          fi
-
-          for INSTANCE_ID in ${INSTANCE_IDS}; do
             echo "=================================================================="
-            echo "RESULTADO NA INSTANCIA: ${INSTANCE_ID}"
+            echo "==> [${NODE_LABEL}] Iniciando deploy de ${SERVICE_NAME}:${IMAGE_TAG} em ${INSTANCE_ID}..."
             echo "=================================================================="
-            STATUS=$(aws ssm get-command-invocation \
+            local COMMAND_ID
+            COMMAND_ID=$(aws ssm send-command \
+              --region "${AWS_REGION}" \
+              --document-name "AWS-RunShellScript" \
+              --instance-ids "${INSTANCE_ID}" \
+              --comment "Rolling Deploy ${SERVICE_NAME}:${IMAGE_TAG} (${NODE_LABEL})" \
+              --parameters "commands=[\"/opt/portal-b2b/scripts/aws-deploy-service.sh ${SERVICE_NAME} ${IMAGE_TAG}\"]" \
+              --query "Command.CommandId" \
+              --output text)
+
+            for i in $(seq 1 36); do
+              local STATUS
+              STATUS=$(aws ssm get-command-invocation \
+                --region "${AWS_REGION}" \
+                --command-id "${COMMAND_ID}" \
+                --instance-id "${INSTANCE_ID}" \
+                --query "Status" --output text 2>/dev/null || echo "Pending")
+              echo "    [${NODE_LABEL}] Tentativa ${i}/36 — Status: ${STATUS}"
+              if [[ "${STATUS}" != "Pending" && "${STATUS}" != "InProgress" && "${STATUS}" != "Delayed" ]]; then
+                break
+              fi
+              sleep 5
+            done
+
+            local FINAL_STATUS
+            FINAL_STATUS=$(aws ssm get-command-invocation \
+              --region "${AWS_REGION}" \
               --command-id "${COMMAND_ID}" \
               --instance-id "${INSTANCE_ID}" \
               --query "Status" --output text)
 
-            echo "Status: ${STATUS}"
-            echo "--- STDOUT ---"
+            echo "--- STDOUT (${NODE_LABEL}) ---"
             aws ssm get-command-invocation \
+              --region "${AWS_REGION}" \
               --command-id "${COMMAND_ID}" \
               --instance-id "${INSTANCE_ID}" \
               --query "StandardOutputContent" --output text
 
+            local STDERR
             STDERR=$(aws ssm get-command-invocation \
+              --region "${AWS_REGION}" \
               --command-id "${COMMAND_ID}" \
               --instance-id "${INSTANCE_ID}" \
               --query "StandardErrorContent" --output text)
             if [[ -n "${STDERR}" && "${STDERR}" != "None" ]]; then
-              echo "--- STDERR ---"
+              echo "--- STDERR (${NODE_LABEL}) ---"
               echo "${STDERR}"
             fi
 
-            if [[ "${STATUS}" != "Success" ]]; then
-              FAILED=1
+            if [[ "${FINAL_STATUS}" != "Success" ]]; then
+              echo "ERRO: Rolling update falhou em ${NODE_LABEL} (${INSTANCE_ID})! Abortando antes do próximo nó."
+              exit 1
             fi
-          done
+          }
 
-          if [[ "${FAILED}" -ne 0 ]]; then
-            echo "ERRO: Deploy falhou em uma ou mais instancias!"
-            exit 1
-          fi
+          # Atualiza app1 primeiro; se falhar, aborta sem tocar na app2 (zero downtime - RFI-15)
+          deploy_node "app1"
+          deploy_node "app2"
 
-          echo "==> Deploy de ${SERVICE_NAME}:${IMAGE_TAG} concluido em todas as instancias!"
+          echo "==> Rolling update de ${SERVICE_NAME}:${IMAGE_TAG} concluído com sucesso!"
