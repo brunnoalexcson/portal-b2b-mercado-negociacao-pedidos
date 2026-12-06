@@ -68,9 +68,9 @@
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "quantidadeTotal": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Até 2 casas decimais; a precisão é validada pelo serviço."
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
         },
         "precoInicial": {
           "type": "number",
@@ -115,9 +115,9 @@
                 "pattern": "\\S"
               },
               "quantidade": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "description": "Até 2 casas decimais; a precisão é validada pelo serviço."
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
               },
               "precoUnitario": {
                 "type": "number",

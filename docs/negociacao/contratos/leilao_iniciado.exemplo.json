@@ -11,7 +11,7 @@
     "sugestaoId": "39000000-0000-4000-8000-000000000001",
     "produtoId": "35000000-0000-4000-8000-000000000001",
     "unidade": "TON",
-    "quantidadeTotal": 20.00,
+    "quantidadeTotal": 20,
     "precoInicial": 2550.00,
     "incrementoMinimo": 25.50,
     "incrementoMinimoPercentual": 1.00,
@@ -19,7 +19,7 @@
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000001",
         "fornecedorId": "a1000000-0000-4000-8000-000000000001",
-        "quantidade": 5.00,
+        "quantidade": 5,
         "precoUnitario": 120.00,
         "valorItem": 600.00,
         "participacao": 0.2353,
@@ -28,7 +28,7 @@
       {
         "fornecimentoId": "34000000-0000-4000-8000-000000000002",
         "fornecedorId": "a1000000-0000-4000-8000-000000000002",
-        "quantidade": 15.00,
+        "quantidade": 15,
         "precoUnitario": 130.00,
         "valorItem": 1950.00,
         "participacao": 0.7647,

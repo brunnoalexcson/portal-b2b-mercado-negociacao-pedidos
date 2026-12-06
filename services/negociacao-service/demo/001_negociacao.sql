@@ -6,7 +6,7 @@ SET LOCAL search_path TO public;
 -- Dados que public.processo_negociacao não guarda; uma linha por negociação, com o mesmo ID.
 CREATE TABLE public.negociacao_detalhe (
     id UUID NOT NULL PRIMARY KEY,
-    quantidade_total NUMERIC(12,2),
+    quantidade_total INT,
     incremento_minimo NUMERIC(18,4),
     incremento_minimo_percentual NUMERIC,
     melhor_lance_id UUID,
@@ -14,7 +14,7 @@ CREATE TABLE public.negociacao_detalhe (
     comprador_id VARCHAR(64),
     fornecimento_id VARCHAR(64),
     fornecedor_id VARCHAR(64),
-    quantidade NUMERIC(12,2),
+    quantidade INT,
     preco_oferta DECIMAL(18,4),
     preco_atual DECIMAL(18,4),
     vez VARCHAR(10),
@@ -38,7 +38,7 @@ CREATE TABLE public.negociacao_oferta_leilao (
     negociacao_id UUID NOT NULL,
     fornecimento_id VARCHAR(64) NOT NULL,
     fornecedor_id VARCHAR(64) NOT NULL,
-    quantidade NUMERIC(12,2) NOT NULL,
+    quantidade INT NOT NULL,
     preco_unitario DECIMAL(18,4) NOT NULL,
     valor_item DECIMAL(18,4) NOT NULL,
     participacao NUMERIC(6,4) NOT NULL,

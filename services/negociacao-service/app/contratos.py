@@ -20,9 +20,9 @@ TIPO = {"LEILAO_DIRETO": "LEILAO", "VENDA_DIRETA": "VENDA_DIRETA"}
 CORRELACAO = re.compile(r"[A-Za-z0-9._-]{1,128}")
 DEMANDA = re.compile(r"[A-Za-z0-9._-]{1,64}")
 UUID_TEXTO = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-# §4: valor monetário com até 12 dígitos inteiros, quantidade com até 10
+# §4: valor monetário com até 12 dígitos inteiros; quantidade inteira até o máximo do INT do PostgreSQL
 MAX_VALOR = Decimal("999999999999.99")
-MAX_QUANTIDADE = Decimal("9999999999.99")
+MAX_QUANTIDADE = Decimal(2147483647)
 
 
 def q2(valor):
@@ -72,13 +72,14 @@ def _uuid(dados, nome, caminho):
     return valor
 
 
-def _numero(dados, nome, caminho, maximo):
-    """Número JSON lido como Decimal, > 0, com até 2 casas (§4). Texto, booleano e float são recusados."""
+def _numero(dados, nome, caminho, maximo, inteiro=False):
+    """Número JSON lido como Decimal, > 0, com até 2 casas, ou sem parte fracionária se `inteiro` (§4): `60.00` vale
+    como 60. Texto, booleano e float são recusados."""
     valor = _campo(dados, nome, caminho)
     if isinstance(valor, bool) or not isinstance(valor, (int, Decimal)):
         _invalido(f"{caminho}.{nome}")
     valor = Decimal(valor)
-    if not valor.is_finite() or valor <= 0 or valor > maximo or valor != valor.quantize(Q2):
+    if not valor.is_finite() or valor <= 0 or valor > maximo or valor != valor.quantize(Decimal(1) if inteiro else Q2):
         _invalido(f"{caminho}.{nome}")
     return valor
 
@@ -141,7 +142,7 @@ def _modo_negociacao_definido(p):
         "compradorId": _texto(demanda, "compradorId", "payload.demandas[0]"),
         "fornecimentoId": _texto(oferta, "fornecimentoId", "payload.ofertas[0]"),
         "fornecedorId": _texto(oferta, "fornecedorId", "payload.ofertas[0]"),
-        "quantidade": _numero(oferta, "quantidade", "payload.ofertas[0]", MAX_QUANTIDADE),
+        "quantidade": _numero(oferta, "quantidade", "payload.ofertas[0]", MAX_QUANTIDADE, inteiro=True),
         "precoUnitario": _numero(oferta, "precoUnitario", "payload.ofertas[0]", MAX_VALOR),
         "compraImediata": compra_imediata,
     }
@@ -186,7 +187,7 @@ def _item_leilao(item, caminho):
     return {
         "fornecimentoId": _texto(item, "fornecimentoId", caminho),
         "fornecedorId": _texto(item, "fornecedorId", caminho),
-        "quantidade": _numero(item, "quantidade", caminho, MAX_QUANTIDADE),
+        "quantidade": _numero(item, "quantidade", caminho, MAX_QUANTIDADE, inteiro=True),
         "precoUnitario": _numero(item, "precoUnitario", caminho, MAX_VALOR),
         "valorItem": _numero(item, "valorItem", caminho, MAX_VALOR),
         "participacao": _participacao(item, "participacao", caminho),
@@ -206,7 +207,7 @@ def _leilao_iniciado(p):
         _invalido("payload.encerraEm")
     return {
         "negociacaoId": _uuid(p, "negociacaoId", "payload"), "produtoId": _uuid(p, "produtoId", "payload"),
-        "quantidadeTotal": _numero(p, "quantidadeTotal", "payload", MAX_QUANTIDADE),
+        "quantidadeTotal": _numero(p, "quantidadeTotal", "payload", MAX_QUANTIDADE, inteiro=True),
         "precoInicial": _numero(p, "precoInicial", "payload", MAX_VALOR),
         "incrementoMinimo": _numero(p, "incrementoMinimo", "payload", MAX_VALOR),
         "incrementoMinimoPercentual": _percentual(p, "incrementoMinimoPercentual", "payload"),
@@ -218,7 +219,7 @@ def pedido_temporario_leilao(negociacao, oferta):
     return {
         "negociacaoId": negociacao["negociacaoId"], "tipo": TIPO[negociacao["modo"]],
         "fornecimentoId": oferta["fornecimentoId"], "fornecedorId": oferta["fornecedorId"],
-        "produtoId": negociacao["produtoId"], "quantidade": q2(oferta["quantidade"]),
+        "produtoId": negociacao["produtoId"], "quantidade": int(oferta["quantidade"]),
         "precoUnitario": q2(oferta["precoUnitario"]),
     }
 
@@ -269,7 +270,7 @@ def pedido_temporario_solicitado(negociacao):
     return {
         "negociacaoId": negociacao["negociacaoId"], "tipo": TIPO[negociacao["modo"]],
         "fornecimentoId": negociacao["fornecimentoId"], "fornecedorId": negociacao["fornecedorId"],
-        "produtoId": negociacao["produtoId"], "quantidade": q2(negociacao["quantidade"]),
+        "produtoId": negociacao["produtoId"], "quantidade": int(negociacao["quantidade"]),
         "precoUnitario": q2(negociacao["precoOferta"]),
     }
 

@@ -130,15 +130,17 @@ def test_acoes_permitidas_casos_de_borda():
 
 
 def test_alocacao_quantiza_e_arredonda_half_up():
-    neg = _negociacao_direta(quantidade=D("3.33"), pedidoId=PT_D)
-    assert alocacao(neg, D("10.005")) == {
+    neg = _negociacao_direta(quantidade=D("3"), pedidoId=PT_D)
+    aloc = alocacao(neg, D("10.005"))
+    assert aloc == {
         "fornecimentoId": OF_B,
         "fornecedorId": FORN_B,
         "pedidoId": PT_D,
-        "quantidade": D("3.33"),
+        "quantidade": 3,
         "valorUnitario": D("10.01"),
-        "valorTotal": D("33.32"),
+        "valorTotal": D("30.02"),
     }
+    assert type(aloc["quantidade"]) is int
 
 
 def test_resumo_oculta_data_inicio_na_direta_e_mantem_no_leilao():
@@ -217,6 +219,8 @@ def test_validar_evento_aceita_mensagens_validas_e_modo_leilao():
     ("payload.ofertas.0.quantidade", D("0")),
     ("payload.ofertas.0.quantidade", D("-1.00")),
     ("payload.ofertas.0.quantidade", MAX_QUANTIDADE + D("0.01")),
+    ("payload.ofertas.0.quantidade", D("10.50")),
+    ("payload.ofertas.0.quantidade", MAX_QUANTIDADE + 1),
     ("payload.ofertas.0.precoUnitario", "130.00"),
     ("payload.ofertas.0.precoUnitario", True),
     ("payload.ofertas.0.precoUnitario", 130.0),
@@ -691,6 +695,9 @@ def test_validar_evento_leilao_iniciado_aceita_percentual_com_muitas_casas_e_zer
     ("payload.encerraEm", "2026-11-20T15:00:00"),
     ("payload.iniciaEm", "2026-11-20T12:00:00"),
     ("payload.itens.0.valorItem", REMOVER),
+    ("payload.quantidadeTotal", D("20.50")),
+    ("payload.itens.0.quantidade", D("5.50")),
+    ("payload.itens.0.quantidade", MAX_QUANTIDADE + 1),
     ("payload.produtoId", "milho-1"),
 ])
 def test_validar_evento_leilao_iniciado_recusa_casos_invalidos(caminho, valor):
@@ -804,7 +811,8 @@ def test_ratear_ca51_ca23_uma_oferta_empate_e_quatro_casas_do_banco():
     aloc_4_casas = ratear(D("2600.0000"), D("2550.0000"), lote_4_casas)
     assert [a["valorTotal"] for a in aloc_4_casas] == [D("611.76"), D("1988.24")]
     for item in aloc_4_casas:
-        for campo in ("quantidade", "valorUnitario", "valorTotal"):
+        assert type(item["quantidade"]) is int
+        for campo in ("valorUnitario", "valorTotal"):
             assert item[campo].as_tuple().exponent == -2
 
 

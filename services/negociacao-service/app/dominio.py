@@ -74,7 +74,7 @@ def acoes_permitidas(negociacao: dict, ator: Ator, agora: datetime) -> list[str]
 def alocacao(negociacao: dict, preco) -> dict:
     """RN-13: a alocação única da direta."""
     return {"fornecimentoId": negociacao["fornecimentoId"], "fornecedorId": negociacao["fornecedorId"],
-            "pedidoId": negociacao["pedidoId"], "quantidade": q2(negociacao["quantidade"]),
+            "pedidoId": negociacao["pedidoId"], "quantidade": int(negociacao["quantidade"]),
             "valorUnitario": q2(preco), "valorTotal": q2(negociacao["quantidade"] * preco)}
 
 
@@ -89,7 +89,7 @@ def detalhe_direta(negociacao: dict, ator: Ator, agora: datetime) -> dict:
     n = negociacao
     return {"negociacaoId": n["negociacaoId"], "modo": n["modo"], "status": n["status"], "produtoId": n["produtoId"],
             "fornecimentoId": n["fornecimentoId"], "fornecedorId": n["fornecedorId"],
-            "compradorId": n["compradorId"], "quantidade": q2(n["quantidade"]), "precoOferta": q2(n["precoOferta"]),
+            "compradorId": n["compradorId"], "quantidade": int(n["quantidade"]), "precoOferta": q2(n["precoOferta"]),
             "precoAtual": q2(n["precoAtual"]), "vez": n["vez"], "compraImediata": n["compraImediata"],
             "expiraEm": n["expiraEm"], "reservaSituacao": n["reservaSituacao"], "totalPropostas": n["totalPropostas"],
             "criadoEm": n["criadoEm"], "encerradoEm": n["encerradoEm"], "agora": agora,
@@ -133,7 +133,7 @@ def recalcular_lote(negociacao: dict, lote: list[dict]) -> None:
     preco = q2(sum(o["valorItem"] for o in lote))
     for oferta, parte in zip(lote, participacoes([o["valorItem"] for o in lote])):
         oferta["participacao"] = parte
-    negociacao.update(quantidadeTotal=q2(sum(o["quantidade"] for o in lote)), precoInicial=preco,
+    negociacao.update(quantidadeTotal=sum(o["quantidade"] for o in lote), precoInicial=preco,
                       incrementoMinimo=incremento_minimo(preco, negociacao["incrementoMinimoPercentual"]))
 
 
@@ -144,7 +144,7 @@ def ratear(valor, preco_inicial, lote: list[dict]) -> list[dict]:
     maior = max(range(len(lote)), key=lambda i: (lote[i]["valorItem"], -i))
     totais[maior] += valor - sum(totais)
     return [{"fornecimentoId": o["fornecimentoId"], "fornecedorId": o["fornecedorId"], "pedidoId": o["pedidoId"],
-             "quantidade": q2(o["quantidade"]), "valorUnitario": q2(total / o["quantidade"]), "valorTotal": q2(total)}
+             "quantidade": int(o["quantidade"]), "valorUnitario": q2(total / o["quantidade"]), "valorTotal": q2(total)}
             for o, total in zip(lote, totais)]
 
 
@@ -182,14 +182,14 @@ def lance_com_sigilo(l: dict, ofertas: list[dict], ator: Ator) -> dict:
 
 def oferta_leilao(o: dict) -> dict:
     return {"negociacaoId": o["negociacaoId"], "fornecimentoId": o["fornecimentoId"], "fornecedorId": o["fornecedorId"],
-            "quantidade": q2(o["quantidade"]), "precoUnitario": q2(o["precoUnitario"]), "valorItem": q2(o["valorItem"]),
+            "quantidade": int(o["quantidade"]), "precoUnitario": q2(o["precoUnitario"]), "valorItem": q2(o["valorItem"]),
             "participacao": o["participacao"].quantize(Q4, rounding=ROUND_HALF_UP), "situacao": o["situacao"]}
 
 
 def detalhe_leilao(negociacao: dict, ofertas: list[dict], melhor: dict | None, ator: Ator, agora: datetime) -> dict:
     n = negociacao
     return {"negociacaoId": n["negociacaoId"], "modo": n["modo"], "status": n["status"], "produtoId": n["produtoId"],
-            "dataInicio": n["dataInicio"], "dataFim": n["dataFim"], "quantidadeTotal": q2(n["quantidadeTotal"]),
+            "dataInicio": n["dataInicio"], "dataFim": n["dataFim"], "quantidadeTotal": int(n["quantidadeTotal"]),
             "precoInicial": q2(n["precoInicial"]), "incrementoMinimo": q2(n["incrementoMinimo"]),
             "melhorLance": None if melhor is None else lance_com_sigilo(melhor, ofertas, ator),
             "totalLances": n["totalLances"],
