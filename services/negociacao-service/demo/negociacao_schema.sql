@@ -1,21 +1,10 @@
--- Negociação: schema negociacao, com o controle interno do serviço e o que o public não tem
--- como calcular hoje. Complementa a 006_negociacao.sql; nenhuma tabela do public muda.
---
--- No public o serviço grava processo_negociacao, negociacao_detalhe, negociacao_lance, negociacao_proposta e um
--- fornecimento por oferta da negociação (a da venda direta e cada item do lote do leilão), e calcula o resto: melhor lance e total de lances (negociacao_lance); preço da oferta, preço atual, vez, total de
--- propostas e fornecedor da venda direta (negociacao_proposta, que começa com a oferta do fornecedor);
--- criado_em e encerrado_em (data_inicio e data_fim); comprador do leilão (lance vencedor).
---
--- Se portal_ddl existir, ele fica dono do schema e das tabelas. Se svc_negociacao existir, recebe USAGE no
--- schema e SELECT, INSERT, UPDATE e DELETE nas tabelas (o expurgo apaga), sem CREATE.
+-- Schema negociacao: controle interno do serviço e o que o public não tem. Complementa a 006_negociacao.sql.
 BEGIN;
 
--- O executor cria o schema; portal_ddl não tem CREATE no banco.
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'portal_ddl') THEN
         CREATE SCHEMA negociacao AUTHORIZATION portal_ddl;
-        -- portal_ddl precisa de REFERENCES para criar as chaves estrangeiras.
         GRANT REFERENCES ON public.processo_negociacao, public.fornecimento TO portal_ddl;
         PERFORM pg_catalog.set_config('role', 'portal_ddl', true);
     ELSE
@@ -23,30 +12,22 @@ BEGIN
     END IF;
 END $$;
 
--- Uma linha por negociação, com o mesmo id de public.processo_negociacao.
 CREATE TABLE negociacao.negociacao (
     id UUID NOT NULL PRIMARY KEY REFERENCES public.processo_negociacao (id),
-    -- shortcut: venda direta; o comprador vem da demanda do evento do Mercado, que pode não estar em
-    -- public.demanda (nesse caso negociacao_detalhe.demanda_id fica nulo). Sai quando o Mercado usar public.demanda.
+    -- venda direta: a demanda do Mercado pode não estar em public.demanda
     comprador_id VARCHAR(64),
-    -- Venda direta: id da oferta no Mercado (o fornecimentoId dos eventos). A oferta desta negociação é a linha de
-    -- public.fornecimento com este negociacao_id; o id dela é outro, porque a mesma oferta entra em várias negociações.
+    -- id da oferta no Mercado (fornecimentoId dos eventos)
     oferta_id VARCHAR(64),
-    -- Situação da reserva do pedido temporário (venda direta).
     reserva_situacao VARCHAR(20),
-    -- O Pedidos informa o pedido ao confirmar a reserva, quando ele ainda está em pedidos.pedido_temporario;
-    -- public.pedido só existe depois da venda, e o serviço precisa do id antes, para fechar a negociação.
+    -- pedido temporário (pedidos.pedido_temporario); public.pedido só existe depois da venda
     pedido_id VARCHAR(64),
     correlation_id VARCHAR(128) NOT NULL,
     CONSTRAINT ck_negociacao_reserva CHECK (reserva_situacao IN ('PENDENTE', 'CONFIRMADA', 'RECUSADA'))
 );
 
--- Item do lote do leilão: fornecedor, produto, preço e quantidade ficam no public.fornecimento do item; aqui, o
--- que ele não tem. participacao é guardada porque é recalculada só sobre os itens confirmados quando as reservas
--- terminam; situacao RECUSADA também deixa o public.fornecimento com ativo = false.
+-- Item do lote do leilão; fornecedor, preço e quantidade ficam no public.fornecimento.
 CREATE TABLE negociacao.oferta_leilao (
     fornecimento_id UUID NOT NULL PRIMARY KEY REFERENCES public.fornecimento (id),
-    -- id da oferta no Mercado (o fornecimentoId dos eventos)
     oferta_id VARCHAR(64) NOT NULL,
     participacao NUMERIC(6,4) NOT NULL,
     ordem INT NOT NULL,
@@ -56,8 +37,7 @@ CREATE TABLE negociacao.oferta_leilao (
     CONSTRAINT ck_oferta_leilao_situacao CHECK (situacao IN ('PENDENTE', 'CONFIRMADA', 'RECUSADA'))
 );
 
--- Resposta já dada a uma requisição repetida (header Idempotency-Key).
--- corpo é TEXT, e não JSONB, para devolver os mesmos bytes da resposta original.
+-- corpo TEXT para devolver os mesmos bytes da resposta original
 CREATE TABLE negociacao.idempotency_keys (
     escopo TEXT NOT NULL PRIMARY KEY,
     hash_corpo TEXT NOT NULL,
@@ -67,7 +47,6 @@ CREATE TABLE negociacao.idempotency_keys (
     criado_em TIMESTAMPTZ NOT NULL
 );
 
--- Eventos Kafka já processados (CT-E04).
 CREATE TABLE negociacao.processed_events (
     source TEXT NOT NULL,
     event_id TEXT NOT NULL,
@@ -76,7 +55,6 @@ CREATE TABLE negociacao.processed_events (
     CONSTRAINT pk_processed_events PRIMARY KEY (source, event_id)
 );
 
--- Eventos a publicar no Kafka.
 CREATE TABLE negociacao.outbox (
     event_id UUID NOT NULL PRIMARY KEY,
     sequencia BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
