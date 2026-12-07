@@ -1,0 +1,526 @@
+# Relatório Técnico — Mercado, Negociação/Leilão e Pedidos
+
+**Grupo:** Mercado, Negociação/Leilão e Pedidos  
+**Sistema:** Portal B2B Distribuído (disciplina de Sistemas Distribuídos, 2026)  
+**Serviços:** `mercado-service` (8105), `negociacao-service` (8106) e `pedidos-service` (8107)  
+**Integrantes:** Brunno Alexcson (Mercado), Caio Almeida Oliveira (Negociação/Leilão), Daniel Junio (Pedidos)  
+**Especificações:** ESP-MRC-001 v0.20, ESP-NEG-001 v1.12, ESP-PED-001 v2.4  
+**Data:** 07/12/2026  
+**Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos>
+
+---
+
+## Como ler este relatório
+
+Este relatório trata os três serviços do grupo em um documento só. As seções comuns (contexto, arquitetura, implantação, testes) valem para os três. Onde cada serviço tem regras próprias, há uma subseção por serviço.
+
+Os detalhes completos de cada serviço ficam nos documentos de cada um:
+
+| Serviço | Especificação | Relatório do serviço |
+|---|---|---|
+| Mercado | [`docs/mercado/requisitos.md`](mercado/requisitos.md) | [`docs/mercado/relatorio-geral.md`](mercado/relatorio-geral.md) |
+| Negociação/Leilão | [`docs/negociacao/requisitos.md`](negociacao/requisitos.md) | Validações em `services/negociacao-service/validacao/` |
+| Pedidos | [`docs/pedidos/requisitos.md`](pedidos/requisitos.md) | [`docs/pedidos/relatorio-geral.md`](pedidos/relatorio-geral.md) |
+
+Três regras de escrita:
+
+1. **Toda decisão tem situação.** Aceita (vale e está implementada), Confirmada (aceita e confirmada pelo professor ou pelo grupo parceiro) ou Pendente.
+2. **Toda decisão aceita aponta onde está.** Arquivo, tabela ou tópico.
+3. **O que não foi feito está declarado.** Limitações (seção 14), divergências (seção 15) e pendências (seção 16).
+
+---
+
+## 1. Introdução
+
+### 1.1 Objetivo
+
+O grupo cobre o meio do fluxo do portal: do momento em que oferta e demanda existem até o pedido vendido seguir para a entrega.
+
+- **Mercado** (bloco 5 do diagrama): cruza oferta e demanda por produto. Define a **negociação direta**, quando o comprador escolhe uma oferta, ou forma um **lote de leilão**, quando a demanda supera a oferta.
+- **Negociação/Leilão** (bloco 6): conduz a negociação definida pelo Mercado. Na direta, há propostas e contrapropostas; no leilão, lances no lote inteiro. No fim, declara o resultado.
+- **Pedidos** (bloco 7): cria o pedido temporário que bloqueia o estoque durante a negociação, efetiva a venda ou cancela, e acompanha o pedido até a entrega.
+
+### 1.2 Escopo entregue
+
+| Serviço | Entregue |
+|---|---|
+| Mercado | Cópia local de produtos, ofertas e demandas; balanço por produto; vitrine pelo menor preço com ofertas aptas; abertura da direta; sugestão de leilão; formação do lote com janela de adesão; fechamento do lote com preço inicial, incremento e participação; abatimento do saldo no fechamento |
+| Negociação/Leilão | Abertura da direta e do leilão a partir dos eventos do Mercado; um pedido temporário por oferta; espera das reservas antes dos lances; lances com incremento mínimo e sigilo; encerramento em `dataFim` com rateio; contrapropostas, aceite, recusa e expiração da direta em 48 h |
+| Pedidos | Pedido temporário sem comprador por oferta; acompanhamento da reserva; efetivação ou cancelamento no fechamento; destino informado pelo comprador; frete, troca de transportadora e entrega |
+| Os três | Autenticação pelo token do Identity, erros RFC 7807, `X-Correlation-Id`, `Idempotency-Key`, outbox transacional, consumo idempotente, fila de erros (DLT), `/health`, `/health/ready`, `/metrics`, duas réplicas na AWS |
+
+### 1.3 Fora do escopo
+
+- **Fora do portal na v1:** conversão de unidades, compra conjunta, lance em parte do lote, nota fiscal, pagamento, estorno, notificação ativa (e-mail, push, WebSocket).
+- **De outros grupos:**
+  - cadastrar produtos e ofertas, e reservar, liberar e baixar estoque: Fornecimento e Produtos;
+  - cadastrar demandas: Compra e Demanda;
+  - cotar frete e entregar: Logística e Transporte;
+  - login e empresas: Autenticação;
+  - modelo do banco: Banco de Dados;
+  - ambiente AWS: Infraestrutura.
+
+---
+
+## 2. Contexto
+
+### 2.1 Fluxo de ponta a ponta
+
+| # | Quem age | Evento ou ação | Efeito no grupo |
+|---|---|---|---|
+| 1 | Produtos, Fornecimento, Demanda | `produto_*`, `fornecimento_*`, `estoque_atualizado`, `demanda_*` | Mercado atualiza as cópias locais e o balanço |
+| 2 | Comprador (portal) | `POST /api/v1/mercado/negociacoes` | Mercado valida e publica `modo_negociacao_definido` (`VENDA_DIRETA`) |
+| 2' | Fornecedores (portal) | Aceites na sugestão de leilão | No fechamento do lote (T1), Mercado publica `modo_negociacao_definido` (`LEILAO_DIRETO`) e `leilao_iniciado` |
+| 3 | Negociação | Consome o evento do Mercado | Abre a negociação com o mesmo `negociacaoId` e publica um `pedido_temporario_solicitado` por oferta |
+| 4 | Pedidos → Fornecimento | `pedido_criado` → reserva de estoque | Pedidos publica `pedido_atualizado` com a reserva confirmada ou recusada |
+| 5 | Negociação | Consome `pedido_atualizado` | No leilão, só libera os lances quando nenhuma reserva está pendente; oferta recusada sai do lote |
+| 6 | Compradores e fornecedores | Lances ou propostas (API da Negociação) | Negociação publica `lance_realizado` |
+| 7 | Negociação | Fim do leilão (T2) ou acordo, recusa ou expiração da direta | Publica `negociacao_fechada` |
+| 8 | Pedidos e Mercado | Consomem `negociacao_fechada` | Pedidos efetiva a venda ou cancela; Mercado abate o saldo da demanda |
+| 9 | Comprador → Pedidos → Logística | Destino informado; `pedido_atualizado` em `AGUARDANDO_FRETE` | Logística cota e entrega; Pedidos chega a `ENTREGUE` |
+
+O mesmo `negociacaoId`, criado pelo Mercado, identifica a negociação nos três serviços e é a chave de partição dos eventos dela.
+
+### 2.2 Regras do professor que mais pesaram
+
+| Regra | Onde entra |
+|---|---|
+| Oferta ≥ demanda: direta; demanda > oferta: sugerir leilão ao fornecedor | Mercado (balanço e sugestão) |
+| Ofertas de vários fornecedores no mesmo leilão, valor dividido proporcionalmente, lance inicial pela soma ponderada | Mercado (lote e participação) e Negociação (rateio) |
+| Lance no lote inteiro; quem quer parte usa a direta | Negociação |
+| Estoque bloqueado por pedido temporário sem comprador ao criar a negociação | Negociação pede, Pedidos cria, Fornecimento reserva |
+| "Leilão reverso" é só mostrar o menor preço | Mercado (vitrine), sem evento próprio |
+| Duração do leilão padrão ou escolhida pelo fornecedor | Mercado (24 h por padrão) e Negociação (encerra em `dataFim`) |
+
+---
+
+## 3. Arquitetura
+
+### 3.1 Visão geral
+
+```text
+ Produtos / Fornecimento / Demanda ──eventos──► MERCADO ──modo_negociacao_definido, leilao_iniciado──► NEGOCIAÇÃO
+                                                   ▲                                                      │
+                                                   └──────────────── negociacao_fechada ◄─────────────────┤
+                                                                                                          │
+                                      pedido_temporario_solicitado, negociacao_fechada ◄──────────────────┘
+                                                                                                          ▼
+ Fornecimento ◄── pedido_criado / pedido_atualizado ──► PEDIDOS ◄── frete_*, entrega_concluida ── Logística
+                                                          │
+                                                  pedido_atualizado ──► Negociação (reservas), Logística
+
+ Portal ──HTTPS──► ALB ──► gateway (Nginx) ──► /api/v1/mercado | /api/v1/negociacoes | /api/v1/pedidos  (JWT do Identity)
+ Banco: PostgreSQL 17 (RDS), modelo do grupo de Banco (BDSD) │ Kafka: Redpanda com SASL_SSL │ duas réplicas (app1, app2)
+```
+
+### 3.2 Responsabilidades
+
+| Serviço | Faz | Não faz |
+|---|---|---|
+| Mercado | Decide o modo, forma o lote, calcula preço inicial, incremento e participação | Conduz propostas e lances; grava no `public` |
+| Negociação | Conduz propostas, lances e encerramento; rateia o valor vencedor; grava a negociação e as ofertas dela no `public` | Compara oferta × demanda; forma o lote; mantém cópia das ofertas |
+| Pedidos | Bloqueia o estoque com o pedido temporário, vende ou cancela, acompanha a entrega | Reserva estoque (Fornecimento); escolhe transportadora (Logística) |
+
+Nenhum serviço chama outro por HTTP nos fluxos de negócio. A única chamada síncrona é a busca das chaves públicas (JWKS) no Identity, com cache.
+
+### 3.3 Stack (igual nos três)
+
+| Camada | Escolha |
+|---|---|
+| Linguagem e API | Python 3.12, FastAPI, Uvicorn |
+| Banco | PostgreSQL 17 com psycopg 3 |
+| Mensageria | Kafka/Redpanda com aiokafka; `SASL_SSL` (SCRAM-SHA-256) na AWS |
+| Autenticação | PyJWT, RS256, JWKS do Identity |
+| Observabilidade | OpenTelemetry, Prometheus, logs com `correlationId` |
+| Contêiner | Imagem `python:3.12-slim`, usuário não root, varredura do Trivy no CI |
+| Testes | pytest; PostgreSQL e Redpanda reais no compose de demonstração |
+
+### 3.4 Organização do repositório
+
+| Pasta | Conteúdo |
+|---|---|
+| `services/mercado-service`, `services/negociacao-service`, `services/pedidos-service` | Código, testes, Dockerfile e compose de cada serviço |
+| `docs/mercado`, `docs/negociacao`, `docs/pedidos` | Especificação (modelo ERS-LLM), contratos dos eventos (JSON Schema e exemplos) e relatórios |
+| `.github/workflows/deploy-*.yml` | Um pipeline de deploy por serviço |
+
+Os três serviços seguem o mesmo desenho interno, com portas e adaptadores:
+
+- `app/dominio.py` tem as regras puras, sem banco, Kafka nem HTTP;
+- `app/portas.py` tem os contratos;
+- `app/adaptadores/` tem PostgreSQL, Kafka, JWKS e telemetria;
+- `app/http.py` tem as rotas.
+
+---
+
+## 4. Modelo de domínio
+
+### 4.1 Mercado
+
+| Entidade | Estados |
+|---|---|
+| Demanda | `AGUARDANDO` → `ATENDIDA` (saldo zerado) ou `CANCELADA` |
+| Sugestão de leilão | `ABERTA` → `EM_FORMACAO` (primeiro aceite) → `CONVERTIDA` (lote fechado) ou `ENCERRADA` (gatilho falso) |
+| Negociação (formação original) | `ABERTA` → `CONCLUIDA` ou `SEM_ACORDO` |
+
+Regras centrais:
+- **Gatilho da sugestão:** demanda > oferta × (1 + excesso mínimo), com padrão de 0%.
+- **Janela de adesão:** 60 min a partir do primeiro aceite.
+- **Fechamento antecipado do lote:** quando todos os fornecedores elegíveis entraram ou quando o gatilho fica falso.
+- **Preço inicial:** Σ quantidade × preço.
+- **Incremento mínimo:** max(0,01; 1% do preço inicial).
+- **Participação:** com 4 casas, pelo maior resto, para a soma dar exatamente 1,0000.
+
+### 4.2 Negociação/Leilão
+
+| Modo | Estados |
+|---|---|
+| Leilão (`LEILAO_DIRETO`) | `AGUARDANDO_RESERVAS` → `ABERTA` (lances) → `ENCERRADO` (com vencedor) ou `DESERTO` |
+| Direta (`VENDA_DIRETA`) | `ABERTA` (propostas) → `ENCERRADO` (aceite ou compra imediata), `RECUSADO` ou `EXPIRADO` (48 h) |
+
+Regras centrais:
+- **Lance:** precisa ser ≥ melhor lance + incremento mínimo. O nome dos concorrentes fica em sigilo, e quem tem oferta no lote não dá lance nele.
+- **Rateio do valor vencedor:** pela proporção exata do valor de cada oferta.
+- **Proposta da direta:** não passa do preço da oferta.
+- **Reserva recusada:** retira a oferta do lote, e o preço inicial, o incremento e a participação são recalculados pelas mesmas regras do Mercado.
+
+### 4.3 Pedidos
+
+Status: `CRIADO` (pedido temporário, sem comprador; a reserva confirmada não muda o status) → `VENDA_CONCLUIDA` → `AGUARDANDO_FRETE` (destino informado) → `FRETE_SELECIONADO` → `ENTREGUE`, ou `CANCELADO` (reserva recusada ou fechamento sem o pedido).
+
+Regras centrais:
+- Um pedido por negociação e oferta.
+- O fechamento só é aplicado se estiver inteiro e coerente com os pedidos da negociação.
+- O destino é informado pelo comprador depois da venda.
+- Na troca de transportadora ou no frete indisponível, o pedido não é cancelado.
+
+### 4.4 Formatos comuns
+
+| Dado | Formato |
+|---|---|
+| IDs | UUID minúsculo |
+| Quantidade | Inteira (colunas `INT` do modelo do banco) |
+| Dinheiro | 2 casas na API e nos eventos; `Decimal` nas contas |
+| Instantes | ISO 8601 em UTC |
+| Envelope dos eventos | O do kit: `eventId`, `eventType`, `eventVersion`, `timestamp`, `source`, `correlationId`, `aggregateId`, `payload` |
+
+---
+
+## 5. API REST
+
+| Serviço | Rotas principais | Perfil |
+|---|---|---|
+| Mercado (`/api/v1/mercado`) | `GET /produtos/{id}/balanco`, `GET /produtos/{id}/ofertas`, `GET /demandas/{id}`, `POST /negociacoes`, `GET /negociacoes[/{id}]`, `GET /sugestoes-leilao`, `POST/PUT/DELETE /sugestoes-leilao/{id}/aceites[...]` | Comprador e fornecedor, conforme a rota |
+| Negociação (`/api/v1/negociacoes`) | `GET /`, `GET /{id}`, `GET`/`POST /{id}/lances`, `GET`/`POST /{id}/propostas`, `POST /{id}/aceitar`, `POST /{id}/recusar` | Lance: comprador; direta: participantes |
+| Pedidos (`/api/v1/pedidos`) | `GET /`, `GET /{id}`, `GET /{id}/historico`, `PUT /{id}/destino` | Consulta: comprador, fornecedor, administrador da empresa e suporte; destino: só o comprador |
+| Os três | `GET /health`, `GET /health/ready`, `GET /metrics` | Público |
+
+Nenhum serviço cria negociação nem pedido por HTTP fora do fluxo: o leilão e a direta nascem dos eventos do Mercado, e o pedido nasce do evento da Negociação.
+
+**Padrões comuns:**
+- erros em `application/problem+json` (RFC 7807), com `codigo` e `correlationId`;
+- ordem de verificação: token → contexto → perfil → validação → recurso → idempotência → regra de negócio;
+- `Idempotency-Key` nos `POST`;
+- `X-Correlation-Id` em toda resposta.
+
+---
+
+## 6. Integração por eventos
+
+| Tópico | Produtor | Consumidores | Chave |
+|---|---|---|---|
+| `modo_negociacao_definido` | Mercado | Negociação | `negociacaoId` |
+| `leilao_iniciado` | Mercado | Negociação | `negociacaoId` |
+| `pedido_temporario_solicitado` | Negociação | Pedidos | `negociacaoId` |
+| `pedido_criado` | Pedidos | Fornecimento (reserva) | `pedidoId` |
+| `pedido_atualizado` | Pedidos | Negociação (reserva), Fornecimento (liberação e baixa), Logística (frete) | `pedidoId` |
+| `lance_realizado` | Negociação | Portal e auditoria | `negociacaoId` |
+| `negociacao_fechada` | Negociação | Pedidos (venda ou cancelamento), Mercado (saldo da demanda) | `negociacaoId` |
+| `mercado.dlt`, `negociacao.dlt`, `pedidos.dlt` | Cada serviço | Operação e QA | Chave original |
+
+**Eventos de fora do grupo:**
+- **Mercado:** consome `produto_*`, `fornecimento_*`, `estoque_atualizado` e `demanda_*`.
+- **Pedidos:** consome os eventos de produto, oferta e reserva do Fornecimento, e os de frete e entrega da Logística.
+- **Negociação:** não mantém cópia de ofertas. Tudo vem nos eventos do Mercado.
+
+**Garantias, iguais nos três:**
+- **Outbox transacional:** o evento é gravado na mesma transação da mudança, e o publicador envia com `acks=all`.
+- **Consumo idempotente:** o `eventId` é registrado em `processed_events` na mesma transação do efeito.
+- **Retentativas e DLT:**
+  - mensagem inválida vai direto para a DLT;
+  - erro inesperado: até 3 execuções, com esperas de 1 s e 2 s, e depois a DLT;
+  - banco fora do ar: o offset não é confirmado e a mensagem é reentregue.
+
+Os schemas e exemplos de cada tópico ficam em `docs/<serviço>/contratos/`. Os testes de contrato conferem que os exemplos de um serviço passam nos schemas dos outros.
+
+---
+
+## 7. Segurança
+
+| Item | Como funciona nos três |
+|---|---|
+| Autenticação | JWT RS256 do Identity, com `kid`; `iss = identity-service`, `aud = b2b-platform`; chave do JWKS com cache |
+| Contexto | `view_mode = SINGLE`, `tenant_id` (a empresa) e `active_scope` obrigatórios |
+| Autorização | Por perfil (`active_scope`) em cada rota. Mercado e Negociação: `BUYER` ou `SUPPLIER`. Pedidos também aceita o administrador da empresa e o suporte nas consultas |
+| Sigilo entre empresas | A demanda só aparece ao dono (Mercado); os nomes dos concorrentes no leilão não aparecem (Mercado e Negociação); o pedido só aparece ao comprador e ao fornecedor dele (Pedidos) |
+| Conflito de interesse | Oferta da própria empresa não é negociada (Mercado); fornecedor do lote não dá lance nele (Negociação) |
+| Banco | Uma role por serviço (`svc_mercado`, `svc_negociacao`, `svc_pedidos`), só com DML; nenhum serviço cria tabelas na AWS |
+| Kafka e imagem | `SASL_SSL` com o certificado da Infra; usuário não root; Trivy antes do deploy |
+
+---
+
+## 8. Persistência e consistência
+
+O modelo do banco é do grupo de Banco de Dados (`zzMaverick/BDSD`). No RDS, só as migrations dele mudam tabelas.
+
+| Serviço | Onde grava | Migrations do BDSD |
+|---|---|---|
+| Mercado | Schema `mercado`: cópias de produto, oferta e demanda, sugestão, aceites, negociações (formação original), outbox, eventos processados e idempotência. **Não grava no `public`** | `011_mercado_provisorio` (igual ao Alembic 0003 do serviço) |
+| Negociação | `public.processo_negociacao`, `public.negociacao_detalhe`, `public.negociacao_lance`, `public.negociacao_proposta` e uma linha de `public.fornecimento` por oferta da negociação; schema `negociacao` para a situação da reserva, o id da oferta no Mercado e as tabelas técnicas | `006_negociacao`, `014_schema_negociacao` (provisória) |
+| Pedidos | `pedidos.pedido_temporario` antes da venda; `public.pedido` depois; histórico e auditoria em `pedidos.*`; destino em `public.endereco` | `005_pedidos`, `009_pedido_temporario`, `012_produto_detalhe` |
+
+**Consistência:**
+- **Dentro de cada serviço:** cada mensagem ou requisição é uma transação. Estado, outbox e evento processado entram juntos.
+- **Entre serviços:** consistência eventual, sem transação distribuída. A reserva de estoque é uma saga coreografada:
+  1. a Negociação pede o pedido temporário;
+  2. o Pedidos cria o pedido e o Fornecimento reserva o estoque;
+  3. o `pedido_atualizado` devolve o resultado à Negociação.
+- **Concorrência entre as duas réplicas:**
+  - Mercado: trava por produto (`SELECT … FOR UPDATE` em `mercado.produto_lock`);
+  - Negociação: trava da linha da negociação (`SELECT … FOR UPDATE` em `public.processo_negociacao`);
+  - Pedidos: trava por negociação (`pg_advisory_xact_lock`) e unicidade por negociação e oferta;
+  - nos três: a outbox usa `FOR UPDATE SKIP LOCKED`, e os agendadores de prazo são idempotentes.
+
+---
+
+## 9. Tratamento de falhas
+
+| Falha | Comportamento nos três |
+|---|---|
+| Banco fora do ar | API responde 503 `DEPENDENCIA_INDISPONIVEL`; o consumidor não confirma o offset; `/health/ready` dá 503 |
+| Kafka fora do ar | Os eventos esperam na outbox; `/health/ready` dá 503 |
+| Evento inválido | Vai para a DLT do serviço com o motivo |
+| Evento repetido | Descartado por `processed_events` |
+| Réplica cai no meio da publicação | A outra réplica publica da outbox com o mesmo `eventId` |
+| Reserva recusada | Negociação tira a oferta do lote (o leilão termina `DESERTO` se não sobrar nenhuma); Pedidos cancela o pedido |
+| Fechamento repetido ou incoerente | Mercado ignora a repetição; Pedidos manda o fechamento incompatível para a `pedidos.dlt` (`FECHAMENTO_INCOMPATIVEL`), sem efeito parcial |
+
+---
+
+## 10. Implantação
+
+Cada serviço tem um pipeline em `.github/workflows/`, no modelo da Infraestrutura:
+
+1. roda a suíte de testes (e o fluxo real com PostgreSQL e Redpanda) antes do build;
+2. constrói a imagem e a varre com o Trivy;
+3. publica no ECR;
+4. atualiza pelo SSM uma instância de cada vez (`app1` e depois `app2`).
+
+A configuração vem do `.env` gerado pela Infra a partir do Secrets Manager:
+- `DATABASE_URL` com a role do serviço;
+- as variáveis do Kafka seguro;
+- `JWKS_URL`, `JWT_ISSUER` e `JWT_AUDIENCE`.
+
+Nenhum serviço roda migração na AWS.
+
+**Execução local:** cada serviço tem um `compose.<serviço>.yml` e um `compose.demo.yml`, com gateway, duas réplicas e Redpanda. Isso permite demonstrar os fluxos sem depender dos outros grupos, como pede a regra de demonstração do professor.
+
+---
+
+## 11. Testes e validação
+
+### 11.1 Testes automatizados
+
+| Serviço | Testes (com os parametrizados) | Resultado em 07/12 |
+|---|---|---|
+| Mercado | 260 | 256 aprovados com PostgreSQL; 4 só rodam no compose de demonstração, onde também passam |
+| Negociação | 231 | 218 aprovados sem banco; 13 dependem de PostgreSQL ou do compose |
+| Pedidos | 128, mais 46 testes Node do cliente de UX | Todos aprovados no deploy (relatório de Pedidos, seção 13) |
+
+**O que os testes cobrem:**
+- **Nos três:**
+  - os critérios de aceitação de cada especificação, rodando em memória pelas portas;
+  - os contratos de eventos, conferidos contra os schemas dos parceiros;
+  - o Kafka seguro;
+  - um fluxo real com Redpanda, duas réplicas e gateway.
+- **Teste integrado dos três serviços:** foi feito em 28 e 29/11 e está registrado em `services/negociacao-service/validacao/relatorio-integrado.md`.
+
+### 11.2 Avaliação do grupo de Teste e Qualidade
+
+| Serviço | Parecer | Conformidade | Observação |
+|---|---|---|---|
+| Mercado | Aprovado com ressalvas | 59 de 59 (100%) | Defeito E-01 (exemplos do Pedidos) e risco R-01 (deploy sem testes) corrigidos |
+| Negociação | Aprovado com ressalvas | 61 de 63 (96,8%) | Abertos dois critérios de tempo: fechamento do leilão em 9,7 s após as réplicas subirem (limite de 5 s) e p95 de leitura de 812,6 ms (limite de 500 ms) |
+| Pedidos | Aprovado | 39 de 39 (100%) | E-01 corrigido em `e20c75b` |
+
+Todos ficam acima da meta de 85%. Os relatórios estão no repositório do QA (`AmandaBfa/AED---Processo-e-Artefato-SD-`, `docs/portal-b2b-mercado-negociacao-pedidos/`).
+
+### 11.3 Ambiente da AWS (07/12/2026)
+
+| Teste | Resultado |
+|---|---|
+| `GET /health/ready?full=true` no ALB | `READY`: os três serviços `HTTP 200`, banco UP, Redpanda 3/3 brokers |
+| `GET /api/v1/mercado/negociacoes` sem token | 401 `TOKEN_INVALIDO` em RFC 7807, com `X-Service-Name: mercado-service` |
+| Fluxo completo autenticado | Não executado: sem usuários e empresas no ambiente novo (seção 14) |
+
+---
+
+## 12. Registro de decisões (ADRs)
+
+As decisões de cada serviço estão nas especificações:
+- **Mercado:** DG-01 a DG-72 na ESP-MRC-001, resumidas em ADRs no relatório do Mercado;
+- **Negociação:** D1 a D59 na ESP-NEG-001;
+- **Pedidos:** ADR-001 a ADR-026 no relatório de Pedidos.
+
+Aqui ficam as decisões que envolvem o grupo inteiro.
+
+### Índice
+
+| ADR | Decisão | Situação |
+|---|---|---|
+| GRP-001 | Três serviços com fronteira pelo diagrama do professor | Confirmada pelo grupo |
+| GRP-002 | Integração só por eventos, com o `negociacaoId` do Mercado nos três | Confirmada pelo grupo |
+| GRP-003 | Reserva do estoque antes dos lances, por saga coreografada | Confirmada pelo grupo |
+| GRP-004 | Preço inicial, incremento e participação calculados pelo Mercado e recalculados pela Negociação com as mesmas regras | Confirmada pelo grupo |
+| GRP-005 | Mesmo padrão técnico nos três serviços | Aceita |
+| GRP-006 | Banco do grupo de Banco, sem migrações nossas na AWS | Confirmada pelo grupo de Banco |
+| GRP-007 | Quem grava a negociação e as ofertas dela no `public` é a Negociação | Aceita (07/12) |
+
+### GRP-001: Três serviços com fronteira pelo diagrama
+
+- **Contexto:** o diagrama do professor separa Mercado (5), Negociação/Leilão (6) e Pedidos (7), e o grupo tem três integrantes.
+- **Decisão:** um serviço por bloco, com um responsável por serviço. O Mercado decide o modo e forma o lote, a Negociação conduz, e o Pedidos bloqueia o estoque e vende.
+- **Alternativas:** um serviço só para o grupo; juntar Negociação e Pedidos.
+- **Consequências:** cada serviço escala e é implantado sozinho. As fronteiras exigem contratos de eventos bem fechados entre os três.
+- **Evidência:** `services/*-service`; especificações em `docs/*/requisitos.md`.
+- **Situação:** Confirmada pelo grupo.
+
+### GRP-002: Integração só por eventos, com o `negociacaoId` do Mercado
+
+- **Contexto:** o kit proíbe chamadas síncronas entre serviços nos fluxos, e a mesma negociação precisa ser reconhecida nos três.
+- **Decisão:** o Mercado gera o `negociacaoId`, e ele é a chave de todos os eventos da negociação (`modo_negociacao_definido`, `leilao_iniciado`, `pedido_temporario_solicitado`, `lance_realizado`, `negociacao_fechada`).
+- **Alternativas:** a Negociação gerar o id; chamadas HTTP entre os serviços.
+- **Consequências:** ordem garantida dentro de cada tópico e rastreio de ponta a ponta. Nenhum serviço fica parado se outro cair.
+- **Evidência:** schemas em `docs/*/contratos/`; testes de contrato.
+- **Situação:** Confirmada pelo grupo (19/11).
+
+### GRP-003: Reserva do estoque antes dos lances
+
+- **Contexto:** o professor manda bloquear o estoque com um pedido temporário ao criar a negociação.
+- **Decisão:**
+  - a Negociação pede um pedido temporário por oferta (`pedido_temporario_solicitado`);
+  - o Pedidos cria o pedido e o Fornecimento reserva o estoque;
+  - o leilão só abre os lances quando nenhuma reserva está pendente;
+  - oferta recusada sai do lote.
+- **Alternativas:** o Mercado pedir as reservas; reservar já no aceite do lote.
+- **Consequências:** nenhum lance em estoque que não existe. O lote vigente pode ficar diferente da formação original do Mercado.
+- **Evidência:** D35 da ESP-NEG-001; RF-02 e RF-03 da ESP-PED-001; DG-51 da ESP-MRC-001.
+- **Situação:** Confirmada pelo grupo.
+
+### GRP-004: Mesmas regras de cálculo do lote nos dois serviços
+
+- **Contexto:** o Mercado calcula o lote em T1, e a Negociação precisa recalcular quando uma reserva é recusada.
+- **Decisão:** preço inicial = Σ quantidade × preço; incremento = max(0,01; percentual × preço inicial); participação com 4 casas pelo maior resto. A Negociação usa o percentual enviado pelo Mercado. O rateio do valor vencedor usa a proporção exata do valor.
+- **Alternativas:** a Negociação pedir novo cálculo ao Mercado.
+- **Consequências:** valores iguais nos dois serviços, sem nova ida ao Mercado.
+- **Evidência:** `participacoes` e `incremento_minimo` em `mercado-service/app/dominio.py`; D36, D47 e D48 da ESP-NEG-001; issue #11.
+- **Situação:** Confirmada pelo grupo (25/11).
+
+### GRP-005: Mesmo padrão técnico nos três
+
+- **Contexto:** os três serviços têm as mesmas exigências do kit: idempotência, DLT, observabilidade e duas réplicas.
+- **Decisão:**
+  - mesma stack, com portas e adaptadores;
+  - outbox transacional, consumo idempotente, 3 execuções antes da DLT;
+  - RFC 7807, `Idempotency-Key` e `X-Correlation-Id`;
+  - especificação no modelo ERS-LLM do QA.
+- **Alternativas:** cada integrante escolher a própria stack.
+- **Consequências:** os três podem ser revisados e mantidos por qualquer integrante, e o QA avalia os três com o mesmo método.
+- **Evidência:** `app/adaptadores/` dos três serviços; D44 da ESP-NEG-001.
+- **Situação:** Aceita.
+
+### GRP-006: Banco do grupo de Banco, sem migrações nossas na AWS
+
+- **Contexto:** depois do reset da AWS, as roles dos serviços não podem criar tabelas no RDS. O modelo único é mantido pelo grupo de Banco.
+- **Decisão:** no RDS, as tabelas dos três vêm das migrations do BDSD: 005, 006, 009, 011, 012 e 014. Pedidos e Negociação removeram as próprias migrações. O Mercado mantém o Alembic só para o ambiente local; na AWS, quem cria o schema dele é a 011, idêntica ao Alembic.
+- **Alternativas:** cada serviço criar o próprio schema na subida.
+- **Consequências:** os três saíram do 503 na AWS. Mudanças no banco passam pelo grupo de Banco.
+- **Evidência:** migrations do BDSD; `/health/ready` dos três com `HTTP 200` em 07/12.
+- **Situação:** Confirmada pelo grupo de Banco.
+
+### GRP-007: A Negociação grava a negociação e as ofertas dela no `public`
+
+- **Contexto:** no modelo do BDSD, `public.fornecimento` é a oferta dentro de uma negociação e depende de `public.processo_negociacao`. O preço e a quantidade dessas linhas mudam durante a negociação.
+- **Decisão:** a Negociação grava as duas tabelas a partir do evento do Mercado (D55 e D59 da ESP-NEG-001). O Mercado não grava no `public`, e os eventos não mudam.
+- **Alternativas:** o Mercado gravar as linhas antes de publicar.
+- **Consequências:** quem muda os dados é quem conduz a negociação. O Pedidos encontra a oferta da negociação no `public` quando o pedido chega.
+- **Evidência:** `negociacao-service/app/adaptadores/postgres.py`; commits `1e85310` e `a1b59d3`.
+- **Situação:** Aceita (07/12).
+
+---
+
+## 13. Observabilidade
+
+| Item | Nos três |
+|---|---|
+| Métricas | `/metrics` no formato Prometheus, com `http_requests_total` e `http_request_duration_seconds` do kit, mais as métricas próprias de cada serviço (eventos consumidos, outbox pendente) |
+| Rastreio | OpenTelemetry; o `traceparent` segue nos cabeçalhos Kafka de um serviço para o outro |
+| Logs | Com `correlationId` em toda requisição e evento |
+| Prontidão | `/health/ready` confere banco e tópicos; o gateway agrega os três no `/health/ready?full=true` |
+
+---
+
+## 14. Limitações conhecidas
+
+| Item | Efeito |
+|---|---|
+| Sem usuários e empresas (`public.empresa`) no ambiente novo da AWS | O fluxo autenticado de ponta a ponta não roda na AWS; foi demonstrado no compose local |
+| Schemas `mercado` e `negociacao` provisórios | Parte dos dados repete o `public` até as migrations que o grupo de Banco vai fazer |
+| Id da oferta diferente no `public.fornecimento` e nos eventos | O Pedidos precisa da ligação entre os dois ids para achar a oferta da negociação (seção 16) |
+| Dois critérios de tempo da Negociação abertos | Fechamento do leilão e p95 de leitura acima do limite no ambiente do QA |
+| Teste de carga não executado na AWS | Sem medida de desempenho com muitos usuários no ambiente real |
+| Token revogado aceito até expirar | Validação local do token nos três |
+| Outbox, eventos processados e auditoria sem limpeza | As tabelas crescem com o uso |
+
+---
+
+## 15. Divergências entre o planejado e o implementado
+
+| Planejado | Implementado | Motivo |
+|---|---|---|
+| Cada serviço com o próprio schema, criado por migração própria | Tabelas criadas pelas migrations do BDSD; Negociação e Pedidos no `public` | Modelo único do grupo de Banco e permissões do RDS |
+| `LEILAO_REVERSO` como modo de negociação | Vitrine pelo menor preço no Mercado | Definição do professor |
+| Quantidades decimais | Inteiras nos três | Colunas `INT` do modelo do banco |
+| Mercado gravar uma tabela `public.mercado` | Não entrou | Decisão do grupo de Banco (BDSD#12) |
+| Fluxo completo validado na AWS | Prontidão e autenticação conferidas na AWS; fluxo completo no compose | Falta de usuários e empresas no ambiente novo |
+
+---
+
+## 16. Pendências com outros grupos
+
+| Grupo | Pendência | Afeta |
+|---|---|---|
+| Autenticação e Banco | Gravar as empresas em `public.empresa` e ter usuários no ambiente da AWS | Os três (issue #55 e Identity-Service#40) |
+| Banco de Dados | Migrations que enxugam os schemas provisórios `mercado` e `negociacao` | Mercado e Negociação (BDSD#12 e BDSD#13) |
+| Negociação, Pedidos e Banco | Ligação entre o id de `public.fornecimento` e o id da oferta nos eventos | Pedidos |
+| Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Mercado |
+| UX | Ligar as telas à API real dos três serviços | Os três |
+| QA | Reteste sobre as versões atuais das especificações | Os três |
+
+---
+
+## 17. Referências
+
+- Especificações: [`docs/mercado/requisitos.md`](mercado/requisitos.md), [`docs/negociacao/requisitos.md`](negociacao/requisitos.md), [`docs/pedidos/requisitos.md`](pedidos/requisitos.md)
+- Relatórios dos serviços: [`docs/mercado/relatorio-geral.md`](mercado/relatorio-geral.md), [`docs/pedidos/relatorio-geral.md`](pedidos/relatorio-geral.md), `services/negociacao-service/validacao/`
+- Modelo de banco: <https://github.com/zzMaverick/BDSD>
+- Kit de infraestrutura: <https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra> (`CONTRACTS.md`)
+- Relatórios do QA: <https://github.com/AmandaBfa/AED---Processo-e-Artefato-SD->
+- RFC 7807 (Problem Details for HTTP APIs); padrões *Transactional Outbox*, *Database per Service* e *Saga*, microservices.io
+
+---
+
+## Histórico de revisões
+
+| Versão | Data | Mudança |
+|---|---|---|
+| 1.0 | 07/12/2026 | Primeira versão do relatório do grupo, consolidando os três serviços |
