@@ -54,7 +54,7 @@ class Postgres:
             with self.pool.connection() as conn:
                 # falha se alguma tabela ainda não existe ou o usuário não tem acesso a ela
                 conn.execute("SELECT 1 FROM public.processo_negociacao, public.negociacao_detalhe, "
-                             "public.negociacao_lance, public.negociacao_proposta, negociacao.negociacao, "
+                             "public.negociacao_lance, public.negociacao_proposta, public.fornecimento, negociacao.negociacao, "
                              "negociacao.oferta_leilao, negociacao.idempotency_keys, negociacao.processed_events, "
                              "negociacao.outbox LIMIT 0")
                 return True
@@ -94,6 +94,12 @@ class Postgres:
             [negociacao["negociacaoId"], demanda, *detalhe.values()],
         )
         self._inserir("negociacao.negociacao", {"id": negociacao["negociacaoId"], **interno})
+        if negociacao["modo"] == "VENDA_DIRETA":
+            # a oferta da direta dentro desta negociação; os itens do leilão entram em inserir_oferta_leilao
+            self._inserir("public.fornecimento", {
+                "negociacao_id": negociacao["negociacaoId"], "fornecedor_id": negociacao["fornecedorId"],
+                "produto_id": negociacao["produtoId"], "preco_unitario": negociacao["precoOferta"],
+                "quantidade_disponivel": negociacao["quantidade"]})
 
     def obter_negociacao(self, negociacao_id, bloquear=False):
         conn = self.conexao()
@@ -111,6 +117,9 @@ class Postgres:
                 f"UPDATE {tabela} SET {', '.join(f'{coluna} = %s' for coluna in valores)} WHERE id = %s",
                 [*valores.values(), negociacao["negociacaoId"]],
             )
+        if negociacao["modo"] == "VENDA_DIRETA":
+            self.conexao().execute("UPDATE public.fornecimento SET ativo = %s WHERE negociacao_id = %s",
+                                   (negociacao["reservaSituacao"] != "RECUSADA", negociacao["negociacaoId"]))
 
     def listar_negociacoes(self, empresa, escopo, modo, status, offset, limite):
         filtro = f"""
@@ -142,23 +151,35 @@ class Postgres:
     # ofertas do leilão
 
     def inserir_oferta_leilao(self, oferta):
-        self._inserir("negociacao.oferta_leilao", {coluna: oferta[campo] for campo, coluna in OFERTA_LEILAO.items()})
+        # o item vira um public.fornecimento da negociação, com o produto dela; o id gerado liga o resto do item
+        fornecimento = self.conexao().execute(
+            f"INSERT INTO public.fornecimento ({', '.join(FORNECIMENTO.values())}, produto_id) "
+            f"SELECT {', '.join(['%s'] * len(FORNECIMENTO))}, produto_id FROM public.processo_negociacao WHERE id = %s "
+            "RETURNING id",
+            [*(oferta[campo] for campo in FORNECIMENTO), oferta["negociacaoId"]],
+        ).fetchone()["id"]
+        self._inserir("negociacao.oferta_leilao", {"fornecimento_id": fornecimento,
+                                                   **{coluna: oferta[campo] for campo, coluna in OFERTA_LEILAO.items()}})
 
     def listar_ofertas_leilao(self, negociacao_id):
         linhas = self.conexao().execute(
-            "SELECT * FROM negociacao.oferta_leilao WHERE negociacao_id = %s ORDER BY ordem", (negociacao_id,),
+            "SELECT * FROM negociacao.oferta_leilao o JOIN public.fornecimento f ON f.id = o.fornecimento_id "
+            "WHERE f.negociacao_id = %s ORDER BY o.ordem", (negociacao_id,),
         ).fetchall()
-        ofertas = [_campos(OFERTA_LEILAO, linha) for linha in linhas]
+        ofertas = [{**_campos(FORNECIMENTO, linha), **_campos(OFERTA_LEILAO, linha)} for linha in linhas]
         # valor do item não é gravado: quantidade × preço, 2 casas, como o Mercado calcula
         return [{**oferta, "valorItem": q2(oferta["quantidade"] * oferta["precoUnitario"])} for oferta in ofertas]
 
     def atualizar_oferta_leilao(self, oferta):
-        chave = ("negociacaoId", "fornecimentoId")
-        campos = [campo for campo in OFERTA_LEILAO if campo not in chave]
+        # fornecedor, preço e quantidade do item não mudam; reserva recusada desativa o public.fornecimento
+        campos = [campo for campo in OFERTA_LEILAO if campo != "fornecimentoId"]
         self.conexao().execute(
-            f"UPDATE negociacao.oferta_leilao SET {', '.join(f'{OFERTA_LEILAO[c]} = %s' for c in campos)} "
-            "WHERE negociacao_id = %s AND fornecimento_id = %s",
-            [oferta[campo] for campo in campos] + [oferta[campo] for campo in chave],
+            f"WITH item AS (UPDATE negociacao.oferta_leilao o "
+            f"SET {', '.join(f'{OFERTA_LEILAO[c]} = %s' for c in campos)} FROM public.fornecimento f "
+            "WHERE f.id = o.fornecimento_id AND f.negociacao_id = %s AND o.oferta_id = %s RETURNING o.fornecimento_id) "
+            "UPDATE public.fornecimento SET ativo = %s FROM item WHERE id = item.fornecimento_id",
+            [*(oferta[campo] for campo in campos), oferta["negociacaoId"], oferta["fornecimentoId"],
+             oferta["situacao"] != "RECUSADA"],
         )
 
     # lances e propostas
@@ -270,7 +291,7 @@ def _gravadas(n):
                "incremento_minimo": n["incrementoMinimo"],
                "incremento_minimo_percentual": n["incrementoMinimoPercentual"],
                "compra_imediata": n["compraImediata"], "expira_em": n["expiraEm"]}
-    interno = {"comprador_id": n["compradorId"] if direta else None, "fornecimento_id": n["fornecimentoId"],
+    interno = {"comprador_id": n["compradorId"] if direta else None, "oferta_id": n["fornecimentoId"],
                "reserva_situacao": n["reservaSituacao"], "pedido_id": n["pedidoId"],
                "correlation_id": n["correlationId"]}
     return processo, detalhe, interno
@@ -315,7 +336,7 @@ def _negociacao(linha):
         "melhorLanceId": v["melhor_lance_id"], "totalLances": v["total_lances"],
         "compradorId": v["comprador_id"] if direta else (v["melhor_comprador_id"] if v["status"] == "ENCERRADO"
                                                           else None),
-        "fornecimentoId": v["fornecimento_id"], "fornecedorId": v["fornecedor_id"],
+        "fornecimentoId": v["oferta_id"], "fornecedorId": v["fornecedor_id"],
         "precoOferta": v["preco_oferta"], "precoAtual": v["preco_atual"],
         "vez": None if not direta else "SUPPLIER" if v["ultimo_autor"] == "BUYER" else "BUYER",
         "compraImediata": v["compra_imediata"], "expiraEm": v["expira_em"],
@@ -329,9 +350,9 @@ LANCE = _colunas("lanceId negociacaoId compradorId usuarioId valor demandaId seq
 PROPOSTA = _colunas("propostaId negociacaoId autor empresaId precoUnitario sequencia criadoEm",
                     {"propostaId": "id"})
 IDEMPOTENCIA = _colunas("hashCorpo status corpo location criadoEm", {})
-OFERTA_LEILAO = _colunas("""
-    negociacaoId fornecimentoId fornecedorId quantidade precoUnitario participacao ordem situacao pedidoId
-""", {})
+# item do lote do leilão: o que fica em public.fornecimento e o que fica em negociacao.oferta_leilao
+FORNECIMENTO = _colunas("negociacaoId fornecedorId precoUnitario quantidade", {"quantidade": "quantidade_disponivel"})
+OFERTA_LEILAO = _colunas("fornecimentoId participacao ordem situacao pedidoId", {"fornecimentoId": "oferta_id"})
 
 
 def _campos(colunas, linha):
