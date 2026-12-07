@@ -40,6 +40,7 @@ ERROS = {
                            "O lance deve ser igual ou maior que o preço inicial e, havendo lances, igual ou maior que "
                            "o melhor lance mais o incremento mínimo."),
     "PROPOSTA_ACIMA_DA_OFERTA": (422, "Entrada inválida", "A proposta não pode ser maior que o preço da oferta."),
+    "REFERENCIA_INEXISTENTE": (422, "Entrada inválida", "Empresa ou demanda não cadastrada."),
     "ERRO_INTERNO": (500, "Erro interno", "Não foi possível processar a requisição."),
     "DEPENDENCIA_INDISPONIVEL": (503, "Serviço indisponível", "Uma dependência necessária está indisponível."),
 }

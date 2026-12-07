@@ -36,26 +36,26 @@ def token(empresa: str, escopo: Literal["BUYER", "SUPPLIER", "TENANT_ADMIN", "CA
     return {"access_token": emitir(empresa, escopo, usuario, view_mode, min(max(minutos, 1), 120))}
 
 
-@app.get("/tokens", summary="Tokens prontos para as empresas do demo/popular.py")
-def tokens(sufixo: str):
-    """Use o sufixo que o `popular` imprime. Copie o `token` e cole em Authorize, no Swagger da Negociação
+@app.get("/tokens", summary="Tokens prontos para as empresas da demo (demo/init.sql)")
+def tokens():
+    """Copie o `token` e cole em Authorize, no Swagger da Negociação
     (localhost:18106/docs), sem a palavra Bearer. Valem 2 h."""
     perfis = {
-        "comprador-a": (f"comprador-a-{sufixo}", "BUYER", "Comprador das diretas e do leilão"),
-        "comprador-b": (f"comprador-b-{sufixo}", "BUYER", "Não participa das diretas (404); dá lances no leilão"),
-        "fornecedor-x": (f"fornecedor-x-{sufixo}", "SUPPLIER", "Fornecedor das diretas; fora do leilão"),
-        "fornecedor-a": (f"fornecedor-a-{sufixo}", "SUPPLIER", "Dono da oferta A do leilão"),
-        "fornecedor-a-comprando": (f"fornecedor-a-{sufixo}", "BUYER",
+        "comprador-a": ("e0000000-0000-4000-8000-0000000000a1", "BUYER", "Comprador das diretas e do leilão"),
+        "comprador-b": ("e0000000-0000-4000-8000-0000000000a2", "BUYER", "Não participa das diretas (404); dá lances no leilão"),
+        "fornecedor-x": ("e0000000-0000-4000-8000-0000000000b1", "SUPPLIER", "Fornecedor das diretas; fora do leilão"),
+        "fornecedor-a": ("e0000000-0000-4000-8000-0000000000b2", "SUPPLIER", "Dono da oferta A do leilão"),
+        "fornecedor-a-comprando": ("e0000000-0000-4000-8000-0000000000b2", "BUYER",
                                    "Fornecedor A com escopo de compra: lance no próprio leilão → 403"),
-        "fornecedor-b": (f"fornecedor-b-{sufixo}", "SUPPLIER", "Dono da oferta B do leilão"),
-        "transportadora": (f"transportadora-{sufixo}", "CARRIER", "Escopo sem acesso à Negociação → 403"),
+        "fornecedor-b": ("e0000000-0000-4000-8000-0000000000b3", "SUPPLIER", "Dono da oferta B do leilão"),
+        "transportadora": ("e0000000-0000-4000-8000-0000000000c1", "CARRIER", "Escopo sem acesso à Negociação → 403"),
     }
     resposta = {nome: {"empresa": empresa, "escopo": escopo, "descricao": descricao,
                        "token": emitir(empresa, escopo, minutos=120)}
                 for nome, (empresa, escopo, descricao) in perfis.items()}
-    resposta["sem-contexto"] = {"empresa": f"comprador-a-{sufixo}", "escopo": "BUYER",
+    resposta["sem-contexto"] = {"empresa": "e0000000-0000-4000-8000-0000000000a1", "escopo": "BUYER",
                                 "descricao": "Login sem empresa escolhida (view_mode NONE) → 403",
-                                "token": emitir(f"comprador-a-{sufixo}", view_mode="NONE", minutos=120)}
-    resposta["expirado"] = {"empresa": f"comprador-a-{sufixo}", "escopo": "BUYER",
-                            "descricao": "Token vencido → 401", "token": emitir(f"comprador-a-{sufixo}", minutos=-1)}
+                                "token": emitir("e0000000-0000-4000-8000-0000000000a1", view_mode="NONE", minutos=120)}
+    resposta["expirado"] = {"empresa": "e0000000-0000-4000-8000-0000000000a1", "escopo": "BUYER",
+                            "descricao": "Token vencido → 401", "token": emitir("e0000000-0000-4000-8000-0000000000a1", minutos=-1)}
     return resposta

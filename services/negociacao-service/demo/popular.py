@@ -27,7 +27,10 @@ KAFKA = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "broker:9092")
 SUFIXO = uuid4().hex[:6]
 # produto da carga da demo (demo/init.sql); o produto_id tem FK para public.produto
 MILHO = "d0000000-0000-4000-8000-000000000002"
-COMPRADOR, OUTRO, FORNECEDOR = f"comprador-a-{SUFIXO}", f"comprador-b-{SUFIXO}", f"fornecedor-x-{SUFIXO}"
+# empresas e demandas da carga da demo (demo/init.sql): lance e proposta têm FK para public.empresa e public.demanda
+COMPRADOR, OUTRO = "e0000000-0000-4000-8000-0000000000a1", "e0000000-0000-4000-8000-0000000000a2"
+FORNECEDOR, FORNECEDOR_A, FORNECEDOR_B = "e0000000-0000-4000-8000-0000000000b1", "e0000000-0000-4000-8000-0000000000b2", "e0000000-0000-4000-8000-0000000000b3"
+DEMANDA_A, DEMANDA_B = "e0000000-0000-4000-8000-0000000000d1", "e0000000-0000-4000-8000-0000000000d2"
 
 
 def evento(topico, fonte, chave, payload):
@@ -41,7 +44,7 @@ def direta(negociacao_id, compra_imediata):
     return evento("modo_negociacao_definido", "mercado-service", negociacao_id, {
         "negociacaoId": negociacao_id, "modo": "VENDA_DIRETA", "produtoId": MILHO, "unidade": "TON",
         "quantidadeTotal": 10, "valorReferencia": Decimal("1300.00"),
-        "demandas": [{"demandaId": f"demanda-a-{SUFIXO}", "demandaOrigemId": None, "compradorId": COMPRADOR,
+        "demandas": [{"demandaId": DEMANDA_A, "demandaOrigemId": None, "compradorId": COMPRADOR,
                       "quantidade": 10, "precoMaximo": Decimal("135.00"),
                       "destino": {"cidade": "Anápolis", "uf": "GO"}, "prazoDesejado": None}],
         "ofertas": [{"fornecimentoId": f"oferta-x-{SUFIXO}", "fornecedorId": FORNECEDOR,
@@ -101,8 +104,7 @@ def abrir():
             corpo = resposta.json()
             print(f"{nome}: {negociacao_id}\n  status {corpo.get('status')}, reserva {corpo.get('reservaSituacao')},"
                   f" compraImediata {corpo.get('compraImediata')}, acoesPermitidas {corpo.get('acoesPermitidas')}")
-    print(f"\nSufixo das empresas: {SUFIXO}. Os mesmos tokens, e outros perfis, em "
-          f"http://localhost:18107/docs → GET /tokens com o sufixo.")
+    print("\nOs mesmos tokens, e outros perfis, em http://localhost:18107/docs → GET /tokens.")
     print("\nTokens (2 h), para o Authorize do /docs:")
     for nome, valor in tokens.items():
         print(f"\n{nome}:\n{valor}")
@@ -122,9 +124,6 @@ def responder(situacao, negociacao_id, fornecimento_id=None):
 
 
 # ---------------------------------------------------------------- leilão
-
-FORNECEDOR_A, FORNECEDOR_B = f"fornecedor-a-{SUFIXO}", f"fornecedor-b-{SUFIXO}"
-
 
 def leilao(negociacao_id, minutos):
     """leilao_iniciado como o Mercado publica (formato de docs/negociacao/contratos/leilao_iniciado.exemplo.json)."""
@@ -166,8 +165,7 @@ def abrir_leilao(minutos=120):
     for oferta in corpo.get("ofertas", []):
         print(f"  oferta {oferta['fornecimentoId']} de {oferta['fornecedorId']}: {oferta['valorItem']},"
               f" participação {oferta['participacao']}, {oferta['situacao']}")
-    print(f"\nSufixo das empresas: {SUFIXO}. Os mesmos tokens, e outros perfis, em "
-          f"http://localhost:18107/docs → GET /tokens com o sufixo.")
+    print("\nOs mesmos tokens, e outros perfis, em http://localhost:18107/docs → GET /tokens.")
     print("\nTokens (2 h), para o Authorize do /docs:")
     for nome, valor in tokens.items():
         print(f"\n{nome}:\n{valor}")

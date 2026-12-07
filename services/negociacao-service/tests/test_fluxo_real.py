@@ -24,16 +24,14 @@ DSN = os.getenv("DATABASE_URL", "")
 SUFIXO = uuid4().hex[:8]
 D = Decimal
 
-COMPRADOR = f"comprador-a-{SUFIXO}"
-FORNECEDOR = f"fornecedor-x-{SUFIXO}"
-FORNECEDOR_A = f"fornecedor-a-{SUFIXO}"
-FORNECEDOR_B = f"fornecedor-b-{SUFIXO}"
+# empresas e demandas desta execução, gravadas pela fixture: lance e proposta têm FK para public.empresa e public.demanda
+COMPRADOR, COMPRADOR_B, FORNECEDOR, FORNECEDOR_A, FORNECEDOR_B = (str(uuid4()) for _ in range(5))
 # produto da carga da demo (demo/init.sql); o produto_id tem FK para public.produto
 PRODUTO = "d0000000-0000-4000-8000-000000000002"
 OFERTA = f"oferta-x-{SUFIXO}"
 OFERTA_A = f"oferta-a-{SUFIXO}"
 OFERTA_B = f"oferta-b-{SUFIXO}"
-DEMANDA = f"demanda-a-{SUFIXO}"
+DEMANDA, DEMANDA_B = str(uuid4()), str(uuid4())
 
 
 def evento(topico: str, fonte: str, chave: str, payload: dict, event_id: str | None = None) -> dict:
@@ -221,6 +219,14 @@ def esperar(condicao, limite: float = 30.0, intervalo: float = 0.5):
 
 @pytest.fixture(scope="module", autouse=True)
 def aguardar_prontidao():
+    with psycopg.connect(os.environ["NEGOCIACAO_ADMIN_URL"], autocommit=True) as conexao:
+        for empresa in (COMPRADOR, COMPRADOR_B, FORNECEDOR, FORNECEDOR_A, FORNECEDOR_B):
+            conexao.execute("INSERT INTO public.empresa (id, razao_social, cnpj, email, senha_hash) "
+                            "VALUES (%s, 'Fluxo real', %s, %s, 'teste')",
+                            (empresa, empresa.replace("-", "")[:14], f"{empresa}@fluxo.local"))
+        for demanda, comprador in ((DEMANDA, COMPRADOR), (DEMANDA_B, COMPRADOR_B)):
+            conexao.execute("INSERT INTO public.demanda (id, comprador_id, produto_id, quantidade_desejada) "
+                            "VALUES (%s, %s, %s, 50)", (demanda, comprador, PRODUTO))
     esperar(lambda: httpx.get(f"{API}/health/ready", timeout=3).status_code == 200, limite=60)
 
 
@@ -313,10 +319,40 @@ def test_compra_imediata_com_cinco_entregas_repetidas():
 
     with psycopg.connect(DSN) as conexao:
         total_processados = conexao.execute(
-            "SELECT count(*) FROM public.negociacao_processed_events WHERE source = 'pedidos-service' AND event_id = %s",
+            "SELECT count(*) FROM negociacao.processed_events WHERE source = 'pedidos-service' AND event_id = %s",
             (event_id,),
         ).fetchone()[0]
         assert total_processados == 1
+
+
+def test_direta_abre_com_demanda_fora_do_banco():
+    negociacao_id = str(uuid4())
+    mensagem = modo_direta(negociacao_id, compra_imediata=False)
+    mensagem["payload"]["demandas"][0]["demandaId"] = str(uuid4())
+    publicar(mensagem)
+
+    detalhe = esperar(lambda: loads(r.text) if (r := get_negociacao(negociacao_id, token(COMPRADOR))).status_code == 200
+                      else None)
+    assert (detalhe["status"], detalhe["compradorId"], detalhe["reservaSituacao"]) == ("ABERTO", COMPRADOR, "PENDENTE")
+
+
+def test_proposta_de_empresa_fora_do_banco_responde_422():
+    negociacao_id = str(uuid4())
+    # o comprador vem do evento do Mercado, sem FK; a proposta dele grava empresa_id, que tem FK para public.empresa
+    comprador = str(uuid4())
+    mensagem = modo_direta(negociacao_id, compra_imediata=False)
+    mensagem["payload"]["demandas"][0]["compradorId"] = comprador
+    publicar(mensagem)
+    jwt_comprador = token(comprador)
+    esperar(lambda: get_negociacao(negociacao_id, jwt_comprador).status_code == 200)
+    publicar(confirmacao_reserva(negociacao_id, str(uuid4())))
+    esperar(lambda: loads(get_negociacao(negociacao_id, jwt_comprador).text)["reservaSituacao"] == "CONFIRMADA")
+
+    recusada = httpx.post(
+        f"{API}/api/v1/negociacoes/{negociacao_id}/propostas", content=dumps({"precoUnitario": D("125.00")}),
+        headers={"Authorization": f"Bearer {jwt_comprador}", "Content-Type": "application/json"}, timeout=5,
+    )
+    assert (recusada.status_code, loads(recusada.text)["codigo"]) == (422, "REFERENCIA_INEXISTENTE")
 
 
 def test_contraproposta_idempotente_e_aceite_na_direta():
@@ -349,6 +385,12 @@ def test_contraproposta_idempotente_e_aceite_na_direta():
     proposta_criada = loads(r_proposta.text)
     assert (proposta_criada["autor"], proposta_criada["precoUnitario"], proposta_criada["sequencia"]) == (
         "BUYER", D("125.00"), 2,
+    )
+    # calculados das propostas gravadas: a de abertura (130.00, do fornecedor) e a contraproposta do comprador
+    detalhe = loads(get_negociacao(negociacao_id, jwt_fornecedor).text)
+    assert (detalhe["precoOferta"], detalhe["precoAtual"], detalhe["vez"], detalhe["totalPropostas"],
+            detalhe["fornecedorId"], detalhe["compradorId"]) == (
+        D("130.00"), D("125.00"), "SUPPLIER", 2, FORNECEDOR, COMPRADOR,
     )
 
     r_aceite = httpx.post(
@@ -492,8 +534,7 @@ def test_abertura_recalculo_de_lote_e_deserto_no_leilao():
 
 def test_lances_sigilo_eventos_e_persistencia_no_leilao():
     leilao_id = str(uuid4())
-    comprador_b = f"comprador-b-{SUFIXO}"
-    demanda_b = f"demanda-b-{SUFIXO}"
+    comprador_b, demanda_b = COMPRADOR_B, DEMANDA_B
     jwt_comprador_a = token(COMPRADOR, "BUYER")
     jwt_comprador_b = token(comprador_b, "BUYER")
     jwt_fornecedor_a = token(FORNECEDOR_A, "SUPPLIER")
@@ -540,6 +581,17 @@ def test_lances_sigilo_eventos_e_persistencia_no_leilao():
     assert (lance_2["compradorId"], lance_2["valor"], lance_2["sequencia"]) == (comprador_b, D("2600.00"), 2)
     assert "demandaId" not in lance_2
 
+    for jwt_lance, corpo in (
+        (jwt_comprador_a, {"valor": D("3000.00"), "demandaId": str(uuid4())}),
+        (jwt_comprador_a, {"valor": D("3000.00"), "demandaId": "demanda-sem-uuid"}),
+        (token(str(uuid4()), "BUYER"), {"valor": D("3000.00")}),
+    ):
+        recusado = httpx.post(
+            f"{API}/api/v1/negociacoes/{leilao_id}/lances", content=dumps(corpo),
+            headers={"Authorization": f"Bearer {jwt_lance}", "Content-Type": "application/json"}, timeout=5,
+        )
+        assert (recusado.status_code, loads(recusado.text)["codigo"]) == (422, "REFERENCIA_INEXISTENTE")
+
     eventos_lance = ler(
         "lance_realizado", lambda v: v.get("aggregateId") == leilao_id, esperar_extras=1.5, minimo=2,
     )
@@ -575,7 +627,7 @@ def test_lances_sigilo_eventos_e_persistencia_no_leilao():
 
     with psycopg.connect(DSN) as conexao:
         linhas = conexao.execute(
-            "SELECT id::text, negociacao_id::text, comprador_id, valor, demanda_id, sequencia "
+            "SELECT id::text, negociacao_id::text, comprador_id::text, valor, demanda_id::text, sequencia "
             "FROM public.negociacao_lance WHERE negociacao_id = %s ORDER BY sequencia",
             (leilao_id,),
         ).fetchall()
@@ -589,8 +641,7 @@ def test_encerramento_automatico_e_rateio_no_leilao():
     leilao_id = str(uuid4())
     pedido_a = str(uuid4())
     pedido_b = str(uuid4())
-    comprador_b = f"comprador-b-{SUFIXO}"
-    demanda_b = f"demanda-b-{SUFIXO}"
+    comprador_b, demanda_b = COMPRADOR_B, DEMANDA_B
     jwt_comprador_a = token(COMPRADOR, "BUYER")
     jwt_comprador_b = token(comprador_b, "BUYER")
 
@@ -627,6 +678,8 @@ def test_encerramento_automatico_e_rateio_no_leilao():
     )
     assert encerrado["compradorId"] == comprador_b
     assert encerrado["encerradoEm"] is not None
+    # data_fim guarda o instante do encerramento depois que o leilão fecha
+    assert encerrado["dataFim"] == encerrado["encerradoEm"]
     assert encerrado["acoesPermitidas"] == []
     assert loads(get_negociacao(leilao_id, jwt_comprador_a).text)["compradorId"] == "OCULTO"
 
@@ -679,18 +732,18 @@ def test_expurgo_remove_apenas_registros_antigos():
 
     with psycopg.connect(DSN) as conexao:
         conexao.execute(
-            "INSERT INTO public.negociacao_idempotency_keys (escopo, hash_corpo, status, corpo, criado_em) "
+            "INSERT INTO negociacao.idempotency_keys (escopo, hash_corpo, status, corpo, criado_em) "
             "VALUES (%s, 'h1', 201, '{}', %s), (%s, 'h2', 201, '{}', %s)",
             (idem_antiga, agora - timedelta(hours=25), idem_recente, agora),
         )
         conexao.execute(
-            "INSERT INTO public.negociacao_processed_events (source, event_id, topico, processado_em) "
+            "INSERT INTO negociacao.processed_events (source, event_id, topico, processado_em) "
             "VALUES ('teste-expurgo', %s, 'lance_realizado', %s), "
             "('teste-expurgo', %s, 'lance_realizado', %s)",
             (ev_antigo, agora - timedelta(days=9), ev_recente, agora),
         )
         conexao.execute(
-            "INSERT INTO public.negociacao_outbox "
+            "INSERT INTO negociacao.outbox "
             "(event_id, topico, chave, envelope, proximo_envio, confirmado_em, criado_em) "
             "VALUES (%s, 'lance_realizado', 'k1', '{}'::jsonb, %s, %s, %s), "
             "(%s, 'lance_realizado', 'k2', '{}'::jsonb, %s, %s, %s), "
@@ -713,23 +766,23 @@ def test_expurgo_remove_apenas_registros_antigos():
     with psycopg.connect(DSN) as conexao:
         restantes_idem = {
             r[0] for r in conexao.execute(
-                "SELECT escopo FROM public.negociacao_idempotency_keys WHERE escopo = ANY(%s)",
+                "SELECT escopo FROM negociacao.idempotency_keys WHERE escopo = ANY(%s)",
                 ([idem_antiga, idem_recente],),
             ).fetchall()
         }
         restantes_ev = {
             r[0] for r in conexao.execute(
-                "SELECT event_id FROM public.negociacao_processed_events WHERE event_id = ANY(%s)",
+                "SELECT event_id FROM negociacao.processed_events WHERE event_id = ANY(%s)",
                 ([ev_antigo, ev_recente],),
             ).fetchall()
         }
         restantes_outbox = {
             str(r[0]) for r in conexao.execute(
-                "SELECT event_id FROM public.negociacao_outbox WHERE event_id = ANY(%s::uuid[])",
+                "SELECT event_id FROM negociacao.outbox WHERE event_id = ANY(%s::uuid[])",
                 ([outbox_antiga, outbox_recente, outbox_pendente],),
             ).fetchall()
         }
-        conexao.execute("DELETE FROM public.negociacao_outbox WHERE event_id = %s::uuid", (outbox_pendente,))
+        conexao.execute("DELETE FROM negociacao.outbox WHERE event_id = %s::uuid", (outbox_pendente,))
 
     assert restantes_idem == {idem_recente}
     assert restantes_ev == {ev_recente}
@@ -752,7 +805,7 @@ def test_outbox_mantem_a_ordem_da_mesma_chave():
     with psycopg.connect(DSN) as conexao:
         with conexao.cursor() as cursor:
             cursor.executemany(
-                "INSERT INTO public.negociacao_outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
+                "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
                 linhas,
             )
 
@@ -778,7 +831,7 @@ def test_outbox_escoa_mil_eventos_em_cinco_segundos():
     with psycopg.connect(DSN) as conexao:
         with conexao.cursor() as cursor:
             cursor.executemany(
-                "INSERT INTO public.negociacao_outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
+                "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope) VALUES (%s, %s, %s, %s)",
                 linhas,
             )
 
@@ -787,7 +840,7 @@ def test_outbox_escoa_mil_eventos_em_cinco_segundos():
     with psycopg.connect(DSN, autocommit=True) as conexao:
         while True:
             faltando = conexao.execute(
-                "SELECT count(*) FROM public.negociacao_outbox WHERE chave LIKE %s AND confirmado_em IS NULL",
+                "SELECT count(*) FROM negociacao.outbox WHERE chave LIKE %s AND confirmado_em IS NULL",
                 (f"{prefixo}%",),
             ).fetchone()[0]
             if faltando == 0 or time.monotonic() >= prazo:
@@ -804,9 +857,9 @@ def test_prontidao_cai_sem_acesso_a_uma_tabela_do_banco_e_volta():
     admin = os.environ["NEGOCIACAO_ADMIN_URL"]
     prontidao = lambda: httpx.get(f"{API}/health/ready", timeout=3).status_code  # noqa: E731
     with psycopg.connect(admin, autocommit=True) as conexao:
-        conexao.execute("REVOKE SELECT ON public.negociacao_outbox FROM svc_negociacao")
+        conexao.execute("REVOKE SELECT ON negociacao.outbox FROM svc_negociacao")
         try:
             esperar(lambda: prontidao() == 503, limite=15)
         finally:
-            conexao.execute("GRANT SELECT ON public.negociacao_outbox TO svc_negociacao")
+            conexao.execute("GRANT SELECT ON negociacao.outbox TO svc_negociacao")
     esperar(lambda: prontidao() == 200, limite=15)

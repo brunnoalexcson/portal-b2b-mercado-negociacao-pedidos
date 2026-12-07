@@ -14,8 +14,8 @@ COPY requirements-test.txt .
 RUN pip install --no-cache-dir -r requirements-test.txt
 COPY app app
 COPY tests tests
-# o teste das colunas confere o mapeamento do adaptador contra o SQL pedido ao Banco
-COPY demo/001_negociacao.sql demo/001_negociacao.sql
+# o teste das colunas confere o mapeamento do adaptador contra o SQL do Banco e o do schema negociacao
+COPY demo/006_negociacao.sql demo/negociacao_schema.sql demo/
 COPY --from=contratos / /srv/contratos/
 ENV NEGOCIACAO_CONTRATOS_DIR=/srv/contratos
 # o build falha se algum teste falhar
