@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app.dominio import ErroNegocio
 from app.http import ERROS
 from app.jsonio import dumps, formato_json, loads
 from app.portas import RepositorioIndisponivel
@@ -697,6 +698,9 @@ def test_ca52_formato_de_erro_em_todos_os_codigos_da_parte_2():
     amb.repo.falhar("obter_negociacao", RuntimeError("falha"), vezes=1)
     respostas.append(amb.get(f"/api/v1/negociacoes/{D1}", "BUYER", COMP_X))
     amb.repo.falhar("obter_negociacao", RepositorioIndisponivel("indisponível"), vezes=1)
+    respostas.append(amb.get(f"/api/v1/negociacoes/{D1}", "BUYER", COMP_X))
+    # o adaptador Postgres levanta este erro quando a FK de empresa ou demanda falha
+    amb.repo.falhar("obter_negociacao", ErroNegocio("REFERENCIA_INEXISTENTE"), vezes=1)
     respostas.append(amb.get(f"/api/v1/negociacoes/{D1}", "BUYER", COMP_X))
 
     codigos = {validar_erro_rfc7807(r)["codigo"] for r in respostas}

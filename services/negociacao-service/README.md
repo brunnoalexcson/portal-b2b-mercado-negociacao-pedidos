@@ -8,7 +8,7 @@ Implementação da [ESP-NEG-001](../../docs/negociacao/requisitos.md). Esta vers
 - `app/contratos.py`: validação dos corpos HTTP e dos eventos consumidos e montagem dos publicados. `app/http.py`: rotas, JWT, RFC 7807, correlação e métricas. `app/documentacao.py`: textos, esquemas e exemplos do `/docs`.
 - `app/main.py`: `create_app`, `executar_prazos` e `criar_app_real`.
 - `app/adaptadores/`: PostgreSQL (psycopg 3, pool ≤ 5), Kafka (outbox, publicador, consumidor, DLT) e JWKS.
-- Banco: as tabelas são as do `public` do grupo de Banco. Cada negociação é uma linha em `public.processo_negociacao`, e o resto fica nas 7 tabelas `negociacao_*` de [`demo/001_negociacao.sql`](demo/001_negociacao.sql), o arquivo pedido na [zzMaverick/BDSD#13](https://github.com/zzMaverick/BDSD/issues/13). O serviço não cria tabelas.
+- Banco: segue a resposta do grupo de Banco na [zzMaverick/BDSD#13](https://github.com/zzMaverick/BDSD/issues/13). Cada negociação é uma linha em `public.processo_negociacao` e em `public.negociacao_detalhe`; lances e propostas ficam em `public.negociacao_lance` e `public.negociacao_proposta` ([`demo/006_negociacao.sql`](demo/006_negociacao.sql), cópia da migração do Banco). Melhor lance, totais, preços e vez são calculados na leitura. O resto fica no schema `negociacao` ([`demo/negociacao_schema.sql`](demo/negociacao_schema.sql), enviado ao Banco para revisão). O serviço não cria tabelas.
 - `validacao/`: teste integrado com o kit e validação operacional de 26 a 29/11, no modelo antigo (schema `negociacao`). Fica como registro e não roda mais sem mudar o banco do kit.
 
 ## Testes
@@ -33,7 +33,7 @@ Subir banco, Redpanda com os 7 tópicos, emissor de tokens de teste, duas répli
 docker compose -f compose.demo.yml up -d --build --wait gateway console
 ```
 
-O `--wait` só termina quando as duas réplicas respondem `/health/ready`. Na primeira subida, o PostgreSQL carrega o script do Banco (`services/mercado-service/tests/bdsd/01_estrutura.sql`, o mesmo do repositório `zzMaverick/BDSD`), o `demo/001_negociacao.sql` e o `demo/init.sql`, que cria a role `svc_negociacao` com as permissões pedidas na BDSD#13 e o produto da demonstração (o `produto_id` tem FK para `public.produto`). Os dados e as credenciais valem só para a demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
+O `--wait` só termina quando as duas réplicas respondem `/health/ready`. Na primeira subida, o PostgreSQL carrega o script do Banco (`services/mercado-service/tests/bdsd/01_estrutura.sql`, o mesmo do repositório `zzMaverick/BDSD`), o `demo/006_negociacao.sql`, o `demo/negociacao_schema.sql` e o `demo/init.sql`, que cria a role `svc_negociacao` com as mesmas permissões do RDS, o produto da demonstração e as empresas e demandas fixas (o `produto_id`, as empresas e as demandas têm FK no `public`). Os dados e as credenciais valem só para a demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
 
 - API e `/docs` em [localhost:18106/docs](http://localhost:18106/docs).
 - Redpanda Console em [localhost:18086](http://localhost:18086).
@@ -68,8 +68,8 @@ Imagens das telas: [`docs/negociacao/telas`](../../docs/negociacao/telas/README.
 
 ## Consultar e simular erros pelo Swagger
 
-1. Rode o `popular` (passo 2 do roteiro abaixo) e anote o sufixo das empresas que ele imprime.
-2. Em [localhost:18107/docs](http://localhost:18107/docs), chame `GET /tokens` com esse sufixo. Há tokens para:
+1. Suba a demo e rode o `popular` (passo 2 do roteiro abaixo).
+2. Em [localhost:18107/docs](http://localhost:18107/docs), chame `GET /tokens`. As empresas são fixas (`demo/init.sql`); há tokens para:
    - Comprador A e Comprador B;
    - Fornecedor X, das diretas;
    - Fornecedor A e Fornecedor B, donos das ofertas do leilão;
@@ -92,7 +92,7 @@ Para rodar do início ao fim sem pausa:
 ./demo/apresentar.sh --direto
 ```
 
-O script cria as próprias negociações, com sufixo novo (sem relação com execuções do `popular`), e a última etapa espera cerca de 1 minuto pelo `dataFim` do leilão curto (o roteiro manual usa 3 minutos).
+O script cria as próprias negociações, com as mesmas empresas fixas do `popular`, e a última etapa espera cerca de 1 minuto pelo `dataFim` do leilão curto (o roteiro manual usa 3 minutos).
 
 ## Roteiro da apresentação
 
@@ -104,7 +104,7 @@ O script cria as próprias negociações, com sufixo novo (sem relação com exe
 docker compose -f compose.demo.yml run --build --rm --no-deps popular
 ```
 
-Ele imprime os dois `negociacaoId`, o sufixo das empresas e um token de 2 h para o Comprador A, o Fornecedor X e o Comprador B, que não participa. Deixe essa saída aberta para copiar. Os mesmos tokens, e os perfis da transportadora, sem contexto e expirado, saem de `GET /tokens` no emissor, com esse sufixo.
+Ele imprime os dois `negociacaoId` e um token de 2 h para o Comprador A, o Fornecedor X e o Comprador B, que não participa. Deixe essa saída aberta para copiar. Os mesmos tokens, e os perfis da transportadora, sem contexto e expirado, saem de `GET /tokens` no emissor.
 
 **3. Evento no Console:** em **Topics** → `pedido_temporario_solicitado`, há uma mensagem por negociação, com a chave igual ao `negociacaoId`, `tipo` `VENDA_DIRETA` e o preço da oferta.
 

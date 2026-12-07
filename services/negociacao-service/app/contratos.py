@@ -109,7 +109,7 @@ def corpo_proposta(corpo):
 
 
 def corpo_lance(corpo):
-    """Corpo da API-07: `valor` (§4) e `demandaId` opcional, gravado sem conferência (RN-07); devolve os dois."""
+    """Corpo da API-07: `valor` (§4) e `demandaId` opcional, conferido pela FK de `public.demanda` (RN-07); devolve os dois."""
     if not isinstance(corpo, dict) or not set(corpo) <= {"valor", "demandaId"}:
         _invalido("corpo")
     demanda = corpo.get("demandaId")
@@ -140,6 +140,7 @@ def _modo_negociacao_definido(p):
     return {
         **payload, "produtoId": _uuid(p, "produtoId", "payload"),
         "compradorId": _texto(demanda, "compradorId", "payload.demandas[0]"),
+        "demandaId": demanda.get("demandaId"),
         "fornecimentoId": _texto(oferta, "fornecimentoId", "payload.ofertas[0]"),
         "fornecedorId": _texto(oferta, "fornecedorId", "payload.ofertas[0]"),
         "quantidade": _numero(oferta, "quantidade", "payload.ofertas[0]", MAX_QUANTIDADE, inteiro=True),

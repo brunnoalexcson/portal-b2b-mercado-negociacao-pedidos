@@ -40,8 +40,9 @@ services:
       - pgdata:/var/lib/postgresql/data
       # mesmo script do Banco (zzMaverick/BDSD) que o Mercado usa nos testes, a tabela do Banco e a carga da demo
       - ../mercado-service/tests/bdsd/01_estrutura.sql:/docker-entrypoint-initdb.d/01-estrutura.sql:ro
-      - ./demo/001_negociacao.sql:/docker-entrypoint-initdb.d/02-negociacao.sql:ro
-      - ./demo/init.sql:/docker-entrypoint-initdb.d/03-demo.sql:ro
+      - ./demo/006_negociacao.sql:/docker-entrypoint-initdb.d/02-negociacao.sql:ro
+      - ./demo/negociacao_schema.sql:/docker-entrypoint-initdb.d/03-negociacao-schema.sql:ro
+      - ./demo/init.sql:/docker-entrypoint-initdb.d/04-demo.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "demo_admin", "-d", "portal_b2b"]
       interval: 2s

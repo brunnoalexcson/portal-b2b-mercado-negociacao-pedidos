@@ -65,7 +65,7 @@ class Kafka:
                 traceparent = traceparent_atual()
         # grava na outbox pela conexão da transação; o publicador envia depois do commit
         self.repositorio.conexao().execute(
-            "INSERT INTO public.negociacao_outbox (event_id, topico, chave, envelope, traceparent)"
+            "INSERT INTO negociacao.outbox (event_id, topico, chave, envelope, traceparent)"
             " VALUES (%s, %s, %s, %s, %s)",
             (message["eventId"], topic, key, Jsonb(message, dumps=dumps), traceparent),
         )
@@ -196,9 +196,9 @@ class Kafka:
             # só o pendente mais antigo de cada chave entra no lote, preservando a ordem por negociação
             # 100 é o tamanho máximo do lote
             eventos = conn.execute("""
-                SELECT event_id, topico, chave, envelope, tentativas, traceparent FROM public.negociacao_outbox o
+                SELECT event_id, topico, chave, envelope, tentativas, traceparent FROM negociacao.outbox o
                 WHERE confirmado_em IS NULL AND proximo_envio <= now()
-                  AND NOT EXISTS (SELECT 1 FROM public.negociacao_outbox a WHERE a.chave = o.chave
+                  AND NOT EXISTS (SELECT 1 FROM negociacao.outbox a WHERE a.chave = o.chave
                                   AND a.confirmado_em IS NULL AND a.sequencia < o.sequencia)
                 ORDER BY sequencia LIMIT 100 FOR UPDATE SKIP LOCKED
             """).fetchall()
@@ -222,7 +222,7 @@ class Kafka:
                 except Exception:
                     envio.cancel()
                     conn.execute("""
-                        UPDATE public.negociacao_outbox
+                        UPDATE negociacao.outbox
                         SET tentativas = tentativas + 1, proximo_envio = now() + %s * interval '1 second'
                         WHERE event_id = %s
                     """, (min(30, 2 ** min(evento["tentativas"], 5)), evento["event_id"]))
@@ -230,6 +230,6 @@ class Kafka:
                 else:
                     confirmados.append(evento["event_id"])
             if confirmados:
-                conn.execute("UPDATE public.negociacao_outbox SET confirmado_em = now() WHERE event_id = ANY(%s)",
+                conn.execute("UPDATE negociacao.outbox SET confirmado_em = now() WHERE event_id = ANY(%s)",
                              (confirmados,))
         return True

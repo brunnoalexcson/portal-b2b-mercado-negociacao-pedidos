@@ -142,7 +142,7 @@ def main():
         tok_fornecedor_a_sup = popular.token(cliente, popular.FORNECEDOR_A, "SUPPLIER")
         tok_fornecedor_a_buy = popular.token(cliente, popular.FORNECEDOR_A, "BUYER")
 
-        print(f"  Sufixo das empresas: {popular.SUFIXO} (perfis prontos em http://localhost:18107/docs → GET /tokens)")
+        print("  Perfis prontos em http://localhost:18107/docs → GET /tokens")
         print(f"  Token Comprador A ({popular.COMPRADOR}):\n    {tok_comprador_a}")
         print(f"  Token Comprador B ({popular.OUTRO}):\n    {tok_comprador_b}")
         print(f"  Token Fornecedor X ({popular.FORNECEDOR}):\n    {tok_fornecedor_x}")
@@ -378,7 +378,7 @@ def main():
 
         cod_l1, lance1 = chamar(
             cliente, "POST", f"/api/v1/negociacoes/{leilao_id}/lances", tok_comprador_a,
-            {"valor": D("600.00"), "demandaId": "demanda-a"}, chave_idem="lance-1",
+            {"valor": D("600.00"), "demandaId": popular.DEMANDA_A}, chave_idem="lance-1",
         )
         conferir("lance 1 (status, sequencia, valor, sem demandaId)",
                  (201, 1, D("600.00"), False),
@@ -386,7 +386,7 @@ def main():
 
         cod_l1_rep, lance1_rep = chamar(
             cliente, "POST", f"/api/v1/negociacoes/{leilao_id}/lances", tok_comprador_a,
-            {"valor": D("600.00"), "demandaId": "demanda-a"}, chave_idem="lance-1",
+            {"valor": D("600.00"), "demandaId": popular.DEMANDA_A}, chave_idem="lance-1",
         )
         conferir("replay lance-1 (status, lanceId)", (201, lance1["lanceId"]), (cod_l1_rep, lance1_rep["lanceId"]))
 
@@ -472,7 +472,7 @@ def main():
         )
         cod_c2, _ = chamar(
             cliente, "POST", f"/api/v1/negociacoes/{curto_id}/lances", tok_comprador_b,
-            {"valor": D("2600.00"), "demandaId": "demanda-b"},
+            {"valor": D("2600.00"), "demandaId": popular.DEMANDA_B},
         )
         conferir("lances no leilão curto (2550.00 e 2600.00)", (201, 201), (cod_c1, cod_c2))
 
@@ -494,7 +494,7 @@ def main():
         fechada_curto = fechamentos_curto[0]["payload"]
         aloc_a, aloc_b = fechada_curto["alocacoes"]
         conferir("negociacao_fechada do leilão (status, compradorId, demandaId)",
-                 ("ENCERRADO", popular.OUTRO, "demanda-b"),
+                 ("ENCERRADO", popular.OUTRO, popular.DEMANDA_B),
                  (fechada_curto["status"], fechada_curto["compradorId"], fechada_curto["demandaId"]))
         conferir("rateio oferta A (quantidade, valorUnitario, valorTotal)",
                  (5, D("122.35"), D("611.76")),
@@ -505,7 +505,7 @@ def main():
         conferir("soma das alocações do rateio", D("2600.00"), aloc_a["valorTotal"] + aloc_b["valorTotal"])
         onde_conferir(
             f"GET /api/v1/negociacoes/{deserto_id} (DESERTO) e GET /api/v1/negociacoes/{curto_id} (ENCERRADO)",
-            f"negociacao_fechada (chave {curto_id}, demandaId demanda-b, rateio 611.76 + 1988.24 = 2600.00)",
+            f"negociacao_fechada (chave {curto_id}, demandaId {popular.DEMANDA_B}, rateio 611.76 + 1988.24 = 2600.00)",
         )
 
     print(f"\n{'=' * 78}\n Roteiro concluído com todas as verificações aprovadas.\n{'=' * 78}")

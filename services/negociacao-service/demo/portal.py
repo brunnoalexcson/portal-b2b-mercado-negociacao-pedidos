@@ -15,12 +15,6 @@ from pydantic import BaseModel
 
 from demo import popular
 
-# sufixo fixo: as empresas continuam as mesmas depois de reiniciar a tela, e as diretas abertas seguem visíveis
-popular.SUFIXO = "portal"
-popular.COMPRADOR, popular.OUTRO = "comprador-a-portal", "comprador-b-portal"
-popular.FORNECEDOR, popular.FORNECEDOR_A = "fornecedor-x-portal", "fornecedor-a-portal"
-popular.FORNECEDOR_B = "fornecedor-b-portal"
-
 PERFIS = {
     "comprador-a": (popular.COMPRADOR, "BUYER"),
     "comprador-b": (popular.OUTRO, "BUYER"),

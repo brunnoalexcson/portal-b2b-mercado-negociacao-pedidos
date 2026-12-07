@@ -6,10 +6,13 @@ from uuid import UUID
 
 from psycopg import Error as ErroPostgres
 from psycopg import OperationalError
+from psycopg.errors import ForeignKeyViolation, InvalidTextRepresentation
 from psycopg.rows import dict_row
 from psycopg.types.json import set_json_loads
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from app.contratos import q2
+from app.dominio import FINAIS, ErroNegocio
 from app.jsonio import dumps, loads
 from app.portas import RepositorioIndisponivel
 
@@ -51,9 +54,9 @@ class Postgres:
             with self.pool.connection() as conn:
                 # falha se alguma tabela ainda não existe ou o usuário não tem acesso a ela
                 conn.execute("SELECT 1 FROM public.processo_negociacao, public.negociacao_detalhe, "
-                             "public.negociacao_oferta_leilao, public.negociacao_lance, public.negociacao_proposta, "
-                             "public.negociacao_idempotency_keys, public.negociacao_processed_events, "
-                             "public.negociacao_outbox LIMIT 0")
+                             "public.negociacao_lance, public.negociacao_proposta, negociacao.negociacao, "
+                             "negociacao.oferta_leilao, negociacao.idempotency_keys, negociacao.processed_events, "
+                             "negociacao.outbox LIMIT 0")
                 return True
         except (ErroPostgres, PoolTimeout):
             return False
@@ -65,52 +68,66 @@ class Postgres:
 
     def evento_processado(self, source, event_id):
         return self.conexao().execute(
-            "SELECT 1 FROM public.negociacao_processed_events WHERE source = %s AND event_id = %s", (source, event_id),
+            "SELECT 1 FROM negociacao.processed_events WHERE source = %s AND event_id = %s", (source, event_id),
         ).fetchone() is not None
 
     def registrar_evento_processado(self, source, event_id, topico):
         self.conexao().execute(
-            "INSERT INTO public.negociacao_processed_events (source, event_id, topico) VALUES (%s, %s, %s)",
+            "INSERT INTO negociacao.processed_events (source, event_id, topico) VALUES (%s, %s, %s)",
             (source, event_id, topico),
         )
 
     # negociações
 
     def inserir_negociacao(self, negociacao):
-        self._inserir("processo_negociacao", PROCESSO, negociacao)
-        self._inserir("negociacao_detalhe", DETALHE, negociacao)
+        processo, detalhe, interno = _gravadas(negociacao)
+        self._inserir("public.processo_negociacao", {"id": negociacao["negociacaoId"], **processo})
+        try:
+            demanda = UUID(negociacao.get("demandaId"))
+        except (TypeError, ValueError):
+            demanda = None
+        # shortcut: demanda fora de public.demanda (FK) fica nula e o comprador da direta fica em
+        # negociacao.negociacao; quando o Mercado usar public.demanda, o comprador sai dela
+        self.conexao().execute(
+            f"INSERT INTO public.negociacao_detalhe (id, demanda_id, {', '.join(detalhe)}) "
+            f"VALUES (%s, (SELECT id FROM public.demanda WHERE id = %s), {', '.join(['%s'] * len(detalhe))})",
+            [negociacao["negociacaoId"], demanda, *detalhe.values()],
+        )
+        self._inserir("negociacao.negociacao", {"id": negociacao["negociacaoId"], **interno})
 
     def obter_negociacao(self, negociacao_id, bloquear=False):
-        linha = self.conexao().execute(
-            "SELECT * FROM public.processo_negociacao JOIN public.negociacao_detalhe USING (id) WHERE id = %s"
-            + (" FOR UPDATE" if bloquear else ""),
-            (negociacao_id,),
-        ).fetchone()
-        return None if linha is None else _campos(NEGOCIACAO, linha)
+        conn = self.conexao()
+        if bloquear:
+            # trava antes de ler: a leitura seguinte já vê os lances, as propostas e o schema negociacao de quem
+            # segurava o bloqueio, e não os do instante em que a espera começou
+            conn.execute("SELECT 1 FROM public.processo_negociacao WHERE id = %s FOR UPDATE", (negociacao_id,))
+        linha = conn.execute(f"{NEGOCIACAO} WHERE id = %s", (negociacao_id,)).fetchone()
+        return None if linha is None else _negociacao(linha)
 
     def atualizar_negociacao(self, negociacao):
-        for tabela, colunas in (("processo_negociacao", PROCESSO), ("negociacao_detalhe", DETALHE)):
-            campos = [campo for campo in colunas if campo != "negociacaoId"]
+        for tabela, valores in zip(("public.processo_negociacao", "public.negociacao_detalhe", "negociacao.negociacao"),
+                                   _gravadas(negociacao)):
             self.conexao().execute(
-                f"UPDATE public.{tabela} SET {', '.join(f'{colunas[c]} = %s' for c in campos)} WHERE id = %s",
-                [negociacao[campo] for campo in campos] + [negociacao["negociacaoId"]],
+                f"UPDATE {tabela} SET {', '.join(f'{coluna} = %s' for coluna in valores)} WHERE id = %s",
+                [*valores.values(), negociacao["negociacaoId"]],
             )
 
     def listar_negociacoes(self, empresa, escopo, modo, status, offset, limite):
-        filtro = """
-            FROM public.processo_negociacao JOIN public.negociacao_detalhe USING (id)
+        filtro = f"""
+            FROM ({NEGOCIACAO}) n
             WHERE (modo = 'LEILAO_DIRETO' OR (%(escopo)s::text = 'BUYER' AND comprador_id = %(empresa)s)
-                   OR (%(escopo)s::text = 'SUPPLIER' AND fornecedor_id = %(empresa)s))
+                   OR (%(escopo)s::text = 'SUPPLIER' AND fornecedor_id::text = %(empresa)s))
               AND (%(modo)s::text IS NULL OR modo = %(modo)s)
               AND (%(status)s::text IS NULL OR status = %(status)s)
         """
         parametros = {"empresa": empresa, "escopo": escopo, "modo": modo, "status": status,
                       "offset": offset, "limite": limite}
         conn = self.conexao()
-        linhas = conn.execute(f"SELECT * {filtro} ORDER BY criado_em DESC, id DESC OFFSET %(offset)s LIMIT %(limite)s",
-                              parametros).fetchall()
+        linhas = conn.execute(
+            f"SELECT * {filtro} ORDER BY data_inicio DESC, id DESC OFFSET %(offset)s LIMIT %(limite)s", parametros,
+        ).fetchall()
         total = conn.execute(f"SELECT count(*) AS total {filtro}", parametros).fetchone()["total"]
-        return [_campos(NEGOCIACAO, linha) for linha in linhas], total
+        return [_negociacao(linha) for linha in linhas], total
 
     def listar_vencidas(self, agora, limite):
         linhas = self.conexao().execute("""
@@ -125,19 +142,21 @@ class Postgres:
     # ofertas do leilão
 
     def inserir_oferta_leilao(self, oferta):
-        self._inserir("negociacao_oferta_leilao", OFERTA_LEILAO, oferta)
+        self._inserir("negociacao.oferta_leilao", {coluna: oferta[campo] for campo, coluna in OFERTA_LEILAO.items()})
 
     def listar_ofertas_leilao(self, negociacao_id):
         linhas = self.conexao().execute(
-            "SELECT * FROM public.negociacao_oferta_leilao WHERE negociacao_id = %s ORDER BY ordem", (negociacao_id,),
+            "SELECT * FROM negociacao.oferta_leilao WHERE negociacao_id = %s ORDER BY ordem", (negociacao_id,),
         ).fetchall()
-        return [_campos(OFERTA_LEILAO, linha) for linha in linhas]
+        ofertas = [_campos(OFERTA_LEILAO, linha) for linha in linhas]
+        # valor do item não é gravado: quantidade × preço, 2 casas, como o Mercado calcula
+        return [{**oferta, "valorItem": q2(oferta["quantidade"] * oferta["precoUnitario"])} for oferta in ofertas]
 
     def atualizar_oferta_leilao(self, oferta):
         chave = ("negociacaoId", "fornecimentoId")
         campos = [campo for campo in OFERTA_LEILAO if campo not in chave]
         self.conexao().execute(
-            f"UPDATE public.negociacao_oferta_leilao SET {', '.join(f'{OFERTA_LEILAO[c]} = %s' for c in campos)} "
+            f"UPDATE negociacao.oferta_leilao SET {', '.join(f'{OFERTA_LEILAO[c]} = %s' for c in campos)} "
             "WHERE negociacao_id = %s AND fornecimento_id = %s",
             [oferta[campo] for campo in campos] + [oferta[campo] for campo in chave],
         )
@@ -145,16 +164,23 @@ class Postgres:
     # lances e propostas
 
     def inserir_lance(self, lance):
-        self._inserir("negociacao_lance", LANCE, lance)
+        self._inserir_referenciando("public.negociacao_lance", LANCE, lance)
 
     def listar_lances(self, negociacao_id, offset, limite):
         return self._listar_por_sequencia("negociacao_lance", LANCE, negociacao_id, offset, limite)
 
     def inserir_proposta(self, proposta):
-        self._inserir("negociacao_proposta", PROPOSTA, proposta)
+        self._inserir_referenciando("public.negociacao_proposta", PROPOSTA, proposta)
 
     def listar_propostas(self, negociacao_id, offset, limite):
         return self._listar_por_sequencia("negociacao_proposta", PROPOSTA, negociacao_id, offset, limite)
+
+    def _inserir_referenciando(self, tabela, colunas, registro):
+        try:
+            self._inserir(tabela, {coluna: registro[campo] for campo, coluna in colunas.items()})
+        # empresa ou demanda fora de public.empresa e public.demanda (FK), ou um id que não é UUID
+        except (ForeignKeyViolation, InvalidTextRepresentation) as exc:
+            raise ErroNegocio("REFERENCIA_INEXISTENTE") from exc
 
     def _listar_por_sequencia(self, tabela, colunas, negociacao_id, offset, limite):
         conn = self.conexao()
@@ -170,7 +196,7 @@ class Postgres:
 
     def obter_idempotencia(self, escopo):
         linha = self.conexao().execute(
-            "SELECT * FROM public.negociacao_idempotency_keys WHERE escopo = %s", (escopo,),
+            "SELECT * FROM negociacao.idempotency_keys WHERE escopo = %s", (escopo,),
         ).fetchone()
         if linha is None:
             return None
@@ -179,7 +205,7 @@ class Postgres:
 
     def salvar_idempotencia(self, escopo, registro):
         self.conexao().execute(
-            "INSERT INTO public.negociacao_idempotency_keys (escopo, hash_corpo, status, corpo, location, criado_em) "
+            "INSERT INTO negociacao.idempotency_keys (escopo, hash_corpo, status, corpo, location, criado_em) "
             "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (escopo) DO UPDATE SET hash_corpo = EXCLUDED.hash_corpo, "
             "status = EXCLUDED.status, corpo = EXCLUDED.corpo, location = EXCLUDED.location, "
             "criado_em = EXCLUDED.criado_em",
@@ -192,20 +218,20 @@ class Postgres:
     def expurgar(self, agora):
         consultas = (
             (
-                "DELETE FROM public.negociacao_idempotency_keys WHERE ctid IN ("
-                "SELECT ctid FROM public.negociacao_idempotency_keys WHERE criado_em < %s LIMIT 1000)",
+                "DELETE FROM negociacao.idempotency_keys WHERE ctid IN ("
+                "SELECT ctid FROM negociacao.idempotency_keys WHERE criado_em < %s LIMIT 1000)",
                 # a janela de validade da chave de idempotência HTTP é de 24 h
                 agora - timedelta(hours=24),
             ),
             (
-                "DELETE FROM public.negociacao_processed_events WHERE ctid IN ("
-                "SELECT ctid FROM public.negociacao_processed_events WHERE processado_em < %s LIMIT 1000)",
+                "DELETE FROM negociacao.processed_events WHERE ctid IN ("
+                "SELECT ctid FROM negociacao.processed_events WHERE processado_em < %s LIMIT 1000)",
                 # os tópicos retêm mensagens por 7 dias; apagar antes permitiria reprocessar uma reentrega
                 agora - timedelta(days=8),
             ),
             (
-                "DELETE FROM public.negociacao_outbox WHERE ctid IN ("
-                "SELECT ctid FROM public.negociacao_outbox "
+                "DELETE FROM negociacao.outbox WHERE ctid IN ("
+                "SELECT ctid FROM negociacao.outbox "
                 "WHERE confirmado_em IS NOT NULL AND confirmado_em < %s LIMIT 1000)",
                 # eventos confirmados há mais de 24 h já foram entregues; pendentes nunca saem
                 agora - timedelta(hours=24),
@@ -222,11 +248,10 @@ class Postgres:
                     break
         return total
 
-    def _inserir(self, tabela, colunas, registro):
+    def _inserir(self, tabela, valores):
         self.conexao().execute(
-            f"INSERT INTO public.{tabela} ({', '.join(colunas.values())}) "
-            f"VALUES ({', '.join(['%s'] * len(colunas))})",
-            [registro[campo] for campo in colunas],
+            f"INSERT INTO {tabela} ({', '.join(valores)}) VALUES ({', '.join(['%s'] * len(valores))})",
+            list(valores.values()),
         )
 
 
@@ -235,25 +260,77 @@ def _colunas(campos, especiais):
     return {campo: especiais.get(campo) or re.sub(r"([A-Z])", r"_\1", campo).lower() for campo in campos.split()}
 
 
-NEGOCIACAO = _colunas("""
-    negociacaoId modo status produtoId dataInicio dataFim quantidadeTotal precoInicial incrementoMinimo
-    incrementoMinimoPercentual melhorLanceId totalLances compradorId fornecimentoId fornecedorId quantidade
-    precoOferta precoAtual vez compraImediata expiraEm reservaSituacao pedidoId totalPropostas correlationId
-    criadoEm encerradoEm
-""", {"negociacaoId": "id", "precoInicial": "valor_reserva"})
+def _gravadas(n):
+    """Colunas gravadas de cada tabela da negociação, sem o id; o resto é calculado na leitura (NEGOCIACAO)."""
+    direta = n["modo"] == "VENDA_DIRETA"
+    processo = {"modo": n["modo"], "status": n["status"], "produto_id": n["produtoId"],
+                "data_inicio": n["dataInicio"], "data_fim": n["encerradoEm"] or n["dataFim"],
+                "valor_reserva": n["precoInicial"]}
+    detalhe = {"quantidade_total": n["quantidade"] if direta else n["quantidadeTotal"],
+               "incremento_minimo": n["incrementoMinimo"],
+               "incremento_minimo_percentual": n["incrementoMinimoPercentual"],
+               "compra_imediata": n["compraImediata"], "expira_em": n["expiraEm"]}
+    interno = {"comprador_id": n["compradorId"] if direta else None, "fornecimento_id": n["fornecimentoId"],
+               "reserva_situacao": n["reservaSituacao"], "pedido_id": n["pedidoId"],
+               "correlation_id": n["correlationId"]}
+    return processo, detalhe, interno
+
+
+# As propostas da direta começam com a oferta do fornecedor (sequência 1); o melhor lance é sempre o último (RN-07).
+NEGOCIACAO = """
+    SELECT * FROM public.processo_negociacao p
+    JOIN public.negociacao_detalhe USING (id)
+    JOIN negociacao.negociacao USING (id)
+    CROSS JOIN LATERAL (
+        SELECT count(*) AS total_lances, (array_agg(l.id ORDER BY l.sequencia DESC))[1] AS melhor_lance_id,
+               (array_agg(l.comprador_id ORDER BY l.sequencia DESC))[1] AS melhor_comprador_id
+        FROM public.negociacao_lance l WHERE l.negociacao_id = p.id
+    ) lances
+    CROSS JOIN LATERAL (
+        SELECT count(*) AS total_propostas,
+               (array_agg(r.empresa_id ORDER BY r.sequencia))[1] AS fornecedor_id,
+               (array_agg(r.preco_unitario ORDER BY r.sequencia))[1] AS preco_oferta,
+               (array_agg(r.preco_unitario ORDER BY r.sequencia DESC))[1] AS preco_atual,
+               (array_agg(r.autor ORDER BY r.sequencia DESC))[1] AS ultimo_autor
+        FROM public.negociacao_proposta r WHERE r.negociacao_id = p.id
+    ) propostas
+"""
+
+
+def _negociacao(linha):
+    """Linha de NEGOCIACAO → negociação do §6.1."""
+    v = {coluna: str(valor) if isinstance(valor, UUID) else valor for coluna, valor in linha.items()}
+    direta = v["modo"] == "VENDA_DIRETA"
+    encerrada = v["status"] in FINAIS
+    return {
+        "negociacaoId": v["id"], "modo": v["modo"], "status": v["status"], "produtoId": v["produto_id"],
+        "dataInicio": v["data_inicio"],
+        # data_fim guarda o prazo do leilão e, depois de encerrada, o instante do encerramento
+        "dataFim": None if direta else v["data_fim"], "encerradoEm": v["data_fim"] if encerrada else None,
+        "criadoEm": v["data_inicio"], "demandaId": v["demanda_id"],
+        "quantidadeTotal": None if direta else v["quantidade_total"],
+        "quantidade": v["quantidade_total"] if direta else None,
+        "precoInicial": v["valor_reserva"], "incrementoMinimo": v["incremento_minimo"],
+        "incrementoMinimoPercentual": v["incremento_minimo_percentual"],
+        "melhorLanceId": v["melhor_lance_id"], "totalLances": v["total_lances"],
+        "compradorId": v["comprador_id"] if direta else (v["melhor_comprador_id"] if v["status"] == "ENCERRADO"
+                                                          else None),
+        "fornecimentoId": v["fornecimento_id"], "fornecedorId": v["fornecedor_id"],
+        "precoOferta": v["preco_oferta"], "precoAtual": v["preco_atual"],
+        "vez": None if not direta else "SUPPLIER" if v["ultimo_autor"] == "BUYER" else "BUYER",
+        "compraImediata": v["compra_imediata"], "expiraEm": v["expira_em"],
+        "reservaSituacao": v["reserva_situacao"], "pedidoId": v["pedido_id"], "totalPropostas": v["total_propostas"],
+        "correlationId": v["correlation_id"],
+    }
+
+
 LANCE = _colunas("lanceId negociacaoId compradorId usuarioId valor demandaId sequencia criadoEm",
                  {"lanceId": "id"})
 PROPOSTA = _colunas("propostaId negociacaoId autor empresaId precoUnitario sequencia criadoEm",
                     {"propostaId": "id"})
 IDEMPOTENCIA = _colunas("hashCorpo status corpo location criadoEm", {})
-
-# colunas que public.processo_negociacao (do Banco) tem; as demais ficam em negociacao_detalhe, com o mesmo id
-PROCESSO = {campo: NEGOCIACAO[campo]
-            for campo in "negociacaoId modo status produtoId dataInicio dataFim precoInicial".split()}
-DETALHE = {campo: coluna for campo, coluna in NEGOCIACAO.items() if campo == "negociacaoId" or campo not in PROCESSO}
-
 OFERTA_LEILAO = _colunas("""
-    negociacaoId fornecimentoId fornecedorId quantidade precoUnitario valorItem participacao ordem situacao pedidoId
+    negociacaoId fornecimentoId fornecedorId quantidade precoUnitario participacao ordem situacao pedidoId
 """, {})
 
 

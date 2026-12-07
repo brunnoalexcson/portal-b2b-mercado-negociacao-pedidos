@@ -5,6 +5,7 @@
 !app/**
 !tests/
 !tests/**
-!demo/001_negociacao.sql
+!demo/006_negociacao.sql
+!demo/negociacao_schema.sql
 !Dockerfile
 **/__pycache__

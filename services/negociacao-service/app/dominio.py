@@ -288,7 +288,7 @@ class Negociacoes:
             "negociacaoId": p["negociacaoId"], "modo": "VENDA_DIRETA", "status": "ABERTO",
             "produtoId": p["produtoId"], "dataInicio": op.agora, "dataFim": None, "quantidadeTotal": None,
             "precoInicial": None, "incrementoMinimo": None, "incrementoMinimoPercentual": None,
-            "melhorLanceId": None, "totalLances": 0, "compradorId": p["compradorId"],
+            "melhorLanceId": None, "totalLances": 0, "compradorId": p["compradorId"], "demandaId": p["demandaId"],
             "fornecimentoId": p["fornecimentoId"], "fornecedorId": p["fornecedorId"], "quantidade": p["quantidade"],
             "precoOferta": p["precoUnitario"], "precoAtual": p["precoUnitario"], "vez": "BUYER",
             "compraImediata": p["compraImediata"], "expiraEm": op.agora + PRAZO_RESPOSTA,
