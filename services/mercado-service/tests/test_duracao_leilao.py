@@ -35,8 +35,10 @@ def test_sugestao_que_volta_a_aberta_esquece_a_duracao():
     s1_id = amb.sugestao_ativa()["sugestaoId"]
     _aceitar(amb, FORN_X, s1_id, OF_X, "60.00", "12:00", 48)
     amb.remover(FORN_X, s1_id, OF_X, hora="12:01")
-    assert amb.sugestao(s1_id)["duracaoLeilaoHoras"] is None
+    # DG-73: a duração fica nas linhas do lote; sem linhas, a sugestão ABERTA mostra o padrão
+    assert amb.sugestao(s1_id)["duracaoLeilaoHoras"] == 24
     assert _aceitar(amb, FORN_X, s1_id, OF_X, "60.00", "12:02")["duracaoLeilaoHoras"] == 24
+    assert {linha["duracaoHoras"] for linha in amb.linhas()} == {None}
 
 
 def test_duracao_pela_api(api):  # noqa: F811

@@ -79,13 +79,14 @@ services:
       broker:
         condition: service_healthy
 
+  # DG-73: prepara o banco como a Infra prepara o RDS: aplica o baseline do BDSD se o volume ainda não tem (volume de
+  # antes do DG-73), cria public.mercado com banco/001_mercado.sql e dá à svc_mercado só o que o Mercado usa (SELECT
+  # em produto, fornecimento, endereco e demanda; DML em public.mercado). Rodar de novo não muda nada.
   migrar:
-    build:
-      context: .
-      target: runtime
-    command: ["python", "-m", "alembic", "upgrade", "head"]
+    build: *build-teste
+    command: ["python", "-m", "app.banco", "--baseline", "tests/bdsd", "--conceder", "svc_mercado"]
     environment:
-      MIGRATION_DATABASE_URL: postgresql://portal_ddl:mercado_demo_ddl@db:5432/portal_b2b
+      MIGRATION_DATABASE_URL: postgresql://demo_admin:mercado_demo_admin@db:5432/portal_b2b
     depends_on:
       db:
         condition: service_healthy
@@ -131,6 +132,8 @@ services:
       MERCADO_API_URL: http://gateway:8080
       MERCADO_IDENTITY_URL: http://identity:8000
       KAFKA_BOOTSTRAP_SERVERS: broker:9092
+      # DG-73: a carga grava no public como Identity, Produtos, Fornecimento e Demanda gravam
+      MERCADO_DEMO_ADMIN_URL: postgresql://demo_admin:mercado_demo_admin@db:5432/portal_b2b
       PYTHONPATH: /srv/mercado
     volumes:
       - ./demo:/srv/mercado/demo:ro
@@ -147,7 +150,9 @@ services:
       MERCADO_IDENTITY_URL: http://identity:8000
       DATABASE_URL: postgresql://svc_mercado:mercado_demo_app@db:5432/portal_b2b
       KAFKA_BOOTSTRAP_SERVERS: broker:9092
-      # DG-72: tests/test_bdsd.py cria bancos descartáveis com o modelo do BDSD neste mesmo PostgreSQL
+      # DG-73: tests/test_fluxo_real.py grava no public antes de publicar, como os donos
+      MERCADO_DEMO_ADMIN_URL: postgresql://demo_admin:mercado_demo_admin@db:5432/portal_b2b
+      # tests/test_bdsd.py cria bancos descartáveis com o modelo do BDSD neste mesmo PostgreSQL
       MERCADO_BDSD_ADMIN_URL: postgresql://demo_admin:mercado_demo_admin@db:5432/portal_b2b
     command: ["python", "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "tests/test_fluxo_real.py", "tests/test_bdsd.py"]
     depends_on:

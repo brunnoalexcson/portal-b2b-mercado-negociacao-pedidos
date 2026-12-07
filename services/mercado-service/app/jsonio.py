@@ -1,6 +1,4 @@
 from datetime import date, datetime, timezone
-from decimal import Decimal
-from hashlib import sha256
 from uuid import UUID
 
 import simplejson
@@ -50,21 +48,3 @@ def dumps(objeto) -> str:
 
 def loads(texto):
     return simplejson.loads(texto, use_decimal=True, parse_constant=_constante_invalida)
-
-
-def normalizar(objeto):
-    if isinstance(objeto, dict):
-        return {chave: normalizar(valor) for chave, valor in objeto.items()}
-    if isinstance(objeto, list):
-        return [normalizar(valor) for valor in objeto]
-    if isinstance(objeto, int) and not isinstance(objeto, bool):
-        objeto = Decimal(objeto)
-    if isinstance(objeto, Decimal):
-        return objeto.normalize()
-    return objeto
-
-
-def fingerprint(objeto) -> str:
-    texto = simplejson.dumps(normalizar(objeto), use_decimal=True, ensure_ascii=False,
-                             sort_keys=True, separators=(",", ":"), default=formato_json)
-    return sha256(texto.encode("utf-8", "surrogatepass")).hexdigest()

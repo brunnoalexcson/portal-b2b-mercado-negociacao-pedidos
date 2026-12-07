@@ -16,18 +16,17 @@ FROM deps AS test
 COPY requirements-test.txt .
 RUN pip install --no-cache-dir -r requirements-test.txt
 COPY app app
+COPY banco banco
 COPY tests tests
-COPY alembic.ini .
-COPY migracoes migracoes
 COPY --from=contratos / /srv/contratos/
 ENV MERCADO_CONTRATOS_DIR=/srv/contratos
 RUN python -m pytest -q -p no:cacheprovider
 
 FROM deps AS runtime
 COPY app app
-COPY alembic.ini .
-COPY migracoes migracoes
+# banco/001_mercado.sql: usado por `python -m app.banco` fora da AWS (demonstração e Compose do kit). Na AWS a
+# tabela vem das migrations do BDSD, aplicadas pela Infra, e o serviço só sobe (DG-73).
+COPY banco banco
 USER 65532:65532
 EXPOSE 8105
-# Com MIGRATION_DATABASE_URL (role portal_ddl), migra antes de subir; sem ela, só sobe (a migração fica com a Infra).
-CMD ["sh", "-c", "if [ -n \"$MIGRATION_DATABASE_URL\" ]; then python -m alembic upgrade head || exit 1; fi; exec uvicorn app.main:criar_app_real --factory --host 0.0.0.0 --port ${PORT:-8105}"]
+CMD ["sh", "-c", "exec uvicorn app.main:criar_app_real --factory --host 0.0.0.0 --port ${PORT:-8105}"]

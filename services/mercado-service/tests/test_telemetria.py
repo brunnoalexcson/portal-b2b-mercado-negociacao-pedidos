@@ -29,7 +29,7 @@ def test_consumo_sem_cabecalho_nao_falha():
 
 
 def test_publicacao_inclui_o_traceparent_so_no_cabecalho(monkeypatch):
-    """O publicador da outbox manda o `traceparent` gravado como cabeçalho; o envelope sai igual."""
+    """A publicação manda o `traceparent` como cabeçalho Kafka; o envelope sai igual."""
     import asyncio
 
     from app.adaptadores import kafka

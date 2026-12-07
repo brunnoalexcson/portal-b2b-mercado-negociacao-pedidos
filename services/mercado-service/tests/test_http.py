@@ -116,13 +116,14 @@ def test_api_aceita_quantidade_inteira_e_recusa_fracionada_e_texto(api):
     assert aceite == 1 and type(aceite) is int
 
 
-@pytest.mark.parametrize("texto,resultado,guardado", [
-    ("1", "aplicado", "1.00"), ("7", "aplicado", "7.00"), ("30.000", "aplicado", "30.00"),
-    ("2147483647", "aplicado", "2147483647.00"), ("2147483648", "dlt", None), ("7.5", "dlt", None),
-    ("0.1", "dlt", None), ("0.001", "dlt", None), ('"30.00"', "dlt", None),
+@pytest.mark.parametrize("texto,resultado", [
+    ("1", "aplicado"), ("7", "aplicado"), ("30.000", "aplicado"), ("2147483647", "aplicado"),
+    ("2147483648", "dlt"), ("7.5", "dlt"), ("0.1", "dlt"), ("0.001", "dlt"), ('"30.00"', "dlt"),
 ])
-def test_consumo_aceita_e_recusa_os_mesmos_numeros(texto, resultado, guardado):
+def test_consumo_aceita_e_recusa_os_mesmos_numeros(texto, resultado):
     amb = Ambiente()
+    amb.repo.gravar_produto(P, "Milho", "TON")
+    amb.repo.gravar_demanda(DEM_A, COMP_A, P, 7)   # DG-73: o Demanda grava antes de publicar
     bruto = ('{"eventId": "e-1", "eventType": "demanda_criada", "eventVersion": "1.0", '
              '"timestamp": "2026-11-20T11:55:00.000Z", "source": "demanda-service", "correlationId": "c-1", '
              f'"aggregateId": "{DEM_A}", "payload": {{"demandaId": "{DEM_A}", "compradorId": "{COMP_A}", '
@@ -130,10 +131,7 @@ def test_consumo_aceita_e_recusa_os_mesmos_numeros(texto, resultado, guardado):
              '"destino": {"cidade": "Anápolis", "uf": "GO"}, "tipo": "UNICA", '
              '"criadoEm": "2026-11-20T11:55:00.000Z"}}')
     assert amb.mercado.consumir("demanda_criada", loads(bruto)) == resultado
-    if guardado:
-        assert str(amb.repo.tabela("demandas")[DEM_A]["quantidade"]) == guardado
-    else:
-        assert amb.repo.tabela("demandas") == {}
+    assert (amb.publicados("mercado.dlt") != []) is (resultado == "dlt")
 
 
 # ---------------------------------------------------------------- caminhos principais pela API
@@ -145,7 +143,7 @@ def test_ca15_balanco_pela_api(api):
     assert resposta.headers["content-type"] == "application/json"
     assert corpo(resposta) == {
         "produtoId": P, "unidade": "TON", "ofertaTotal": D("100.00"), "demandaTotal": D("130.00"),
-        "situacao": "DEMANDA_EXCEDENTE", "situacaoDesde": "2026-11-20T11:57:00.000Z", "excessoDemanda": D("30.00"),
+        "situacao": "DEMANDA_EXCEDENTE", "situacaoDesde": None, "excessoDemanda": D("30.00"),
         "sugestaoId": s1(api), "agora": "2026-11-20T12:00:00.000Z"}
     assert '"ofertaTotal": 100, "demandaTotal": 130,' in resposta.text and '"excessoDemanda": 30,' in resposta.text
 
@@ -159,7 +157,9 @@ def test_ca26_direta_pela_api_com_location(api):
     assert resposta.headers["location"] == f"/api/v1/mercado/negociacoes/{negociacao}"
     assert resposta.headers["x-correlation-id"] == "teste-mrc-05"
     assert '"participacao": 1.0000' in resposta.text and '"valorReferencia": 225.00' in resposta.text
-    assert corpo(api.get(resposta.headers["location"])) == corpo(resposta) | {"agora": "2026-11-20T12:05:00.000Z"}
+    # DG-73: compraImediata não fica no Banco; só a resposta da criação (e o evento) a trazem
+    assert corpo(api.get(resposta.headers["location"])) == corpo(resposta) | {"agora": "2026-11-20T12:05:00.000Z",
+                                                                             "compraImediata": None}
     [mensagem] = api.amb.publicados("modo_negociacao_definido")
     assert mensagem["correlationId"] == "teste-mrc-05"
 
@@ -200,11 +200,13 @@ def test_create_app_assina_os_nove_topicos_e_conta_o_consumo(api):
         "negociacao_fechada"])
     mensagem = envelope("produto_cadastrado", {"produtoId": P, "nome": "Milho", "unidade": "TON",
                                                "cadastradoEm": "2026-11-20T11:00:00Z"}, agregado=P)
+    api.amb.bus.entregar("produto_cadastrado", mensagem)   # ainda não está no public
+    api.amb.repo.gravar_produto(P, "Milho", "TON")
     api.amb.bus.entregar("produto_cadastrado", mensagem)
-    api.amb.bus.entregar("produto_cadastrado", mensagem)
+    api.amb.bus.entregar("produto_cadastrado", mensagem)   # DG-73: sem processed_events, reprocessar é inofensivo
     texto = api.cliente.get("/metrics").text
-    assert 'mercado_eventos_consumidos_total{resultado="aplicado",topico="produto_cadastrado"} 1.0' in texto
-    assert 'mercado_eventos_consumidos_total{resultado="duplicado",topico="produto_cadastrado"} 1.0' in texto
+    assert 'mercado_eventos_consumidos_total{resultado="ignorado",topico="produto_cadastrado"} 1.0' in texto
+    assert 'mercado_eventos_consumidos_total{resultado="aplicado",topico="produto_cadastrado"} 2.0' in texto
 
 
 def test_configuracao_invalida_impede_a_criacao_da_aplicacao():
@@ -288,7 +290,8 @@ def test_ca33_idempotency_key_repetida_e_compra_imediata(api):
     assert segunda.headers["location"] == primeira.headers["location"]
     assert segunda.headers["x-correlation-id"] == "outra"
     assert len(api.amb.publicados("modo_negociacao_definido")) == 1
-    assert codigo(direta(api, DEM_A, OF_Y, "10.00", headers=chave)) == (409, "IDEMPOTENCIA_CONFLITO")
+    # DG-73: sem tabela de chaves, outro corpo com a mesma chave cai na regra da direta já aberta
+    assert codigo(direta(api, DEM_A, OF_Y, "10.00", headers=chave)) == (409, "NEGOCIACAO_JA_ABERTA")
     resposta = api.post("/api/v1/mercado/negociacoes", texto=(
         f'{{"demandaId": "{DEM_A}", "fornecimentoId": "{OF_X}", "quantidade": 10.00, "compraImediata": true}}'))
     assert resposta.status_code == 201
@@ -313,7 +316,7 @@ def test_idempotencia_escopo_por_empresa_formato_e_rejeicao_nao_memoriza(api):
     assert direta(api, DEM_A, OF_Y, "1.00", headers={"Idempotency-Key": "k-2"}).status_code == 201
     assert direta(api, DEM_B, OF_Y, "1.00", empresa=COMP_B, headers={"Idempotency-Key": "k-2"}).status_code == 201
     assert direta(api, DEM_A, OF_X, "1.00", headers={"Idempotency-Key": ""}).status_code == 201
-    assert len(api.amb.repo.tabela("idempotencia")) == 2
+    assert len(api.amb.repo.tabela("mercado")) == 3
     caminho = f"/api/v1/mercado/sugestoes-leilao/{s1(api)}/aceites"
     aceite = {"fornecimentoId": OF_X, "quantidade": 10}
     cabecalho = {"Idempotency-Key": "a-1"}
@@ -409,7 +412,7 @@ def test_uuid_em_maiusculas_na_url_no_corpo_no_token_e_nos_eventos_vale_como_min
     api.amb.oferta(OF_HEX.upper(), FORN_Z, P_HEX.upper(), "8.00", "30", origem=None, hora="11:40")
     api.amb.demanda(DEM_HEX.upper(), COMP_HEX.upper(), P_HEX.upper(), "20", preco_maximo="9.00", hora="11:55")
     api.amb.em("12:00")
-    assert set(api.amb.repo.tabela("demandas")) == {DEM_HEX}
+    assert set(api.amb.repo.tabela("demanda")) == {DEM_HEX}
     for empresa, demanda in ((COMP_HEX.upper(), DEM_HEX.upper()), (COMP_HEX, DEM_HEX)):
         resposta = api.get(f"/api/v1/mercado/demandas/{demanda}", token=api.token(empresa))
         assert resposta.status_code == 200 and corpo(resposta)["demandaId"] == DEM_HEX
@@ -448,8 +451,9 @@ def test_ca58_saude_prontidao_e_metricas(api):
     assert resposta.status_code == 200 and resposta.headers["content-type"].startswith("text/plain")
     for nome in ("http_requests_total", "http_request_duration_seconds_bucket", "http_request_duration_seconds_sum",
                  "http_request_duration_seconds_count", "mercado_eventos_consumidos_total",
-                 "mercado_outbox_pendentes", "mercado_sugestoes_ativas 1.0"):
+                 "mercado_sugestoes_ativas 1.0"):
         assert nome in resposta.text
+    assert "mercado_outbox_pendentes" not in resposta.text   # DG-73: sem outbox
     assert ('http_requests_total{method="GET",path="/api/v1/mercado/produtos/{produtoId}/balanco",'
             'service="mercado-service",status_code="200"} 1.0') in resposta.text
     assert ('http_request_duration_seconds_count{method="GET",path="/api/v1/mercado/produtos/{produtoId}/balanco",'
@@ -470,6 +474,16 @@ def test_banco_indisponivel_responde_503(api):
     from app.portas import RepositorioIndisponivel
     api.amb.repo.falhar("transacao", RepositorioIndisponivel)
     assert codigo(api.get(f"/api/v1/mercado/produtos/{P}/balanco")) == (503, "DEPENDENCIA_INDISPONIVEL")
+
+
+def test_broker_indisponivel_responde_503_sem_gravar(api):
+    """DG-73: a direta só fica gravada se o broker confirma o modo_negociacao_definido."""
+    api.amb.cenario_s()
+    api.amb.bus.falhar_envio = True
+    assert codigo(direta(api, DEM_A, OF_Y, "10.00")) == (503, "DEPENDENCIA_INDISPONIVEL")
+    assert api.amb.repo.tabela("mercado") == {}
+    api.amb.bus.falhar_envio = False
+    assert direta(api, DEM_A, OF_Y, "10.00").status_code == 201
 
 
 # ---------------------------------------------------------------- formato de erro e correlação (§7.1, §10)

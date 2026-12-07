@@ -1,14 +1,17 @@
 """Critérios de aceitação do §8 no nível do domínio, com os dublês das portas.
 
 As partes de cada CA que dependem da camada HTTP (token, escopo, corpo, paginação inválida, códigos HTTP,
-RFC 7807, `/health`) ficam para a suíte HTTP da etapa 3; aqui cada erro é verificado pelo `codigo` do §10."""
+RFC 7807, `/health`) ficam para a suíte HTTP da etapa 3; aqui cada erro é verificado pelo `codigo` do §10.
+
+DG-73: produtos, ofertas e demandas vêm do `public` (gravado pelos ajudantes do `Ambiente`, como os donos gravam) e o
+estado do Mercado fica nas linhas de `public.mercado`."""
 import uuid
 from decimal import Decimal
 
 import pytest
 
-from app.dominio import Idempotencia, Mercado
-from app.portas import ConfigMercado, RepositorioIndisponivel
+from app.dominio import Mercado, id_evento, id_sugestao
+from app.portas import BrokerIndisponivel, ConfigMercado, RepositorioIndisponivel
 from tests.cenarios import (
     ANAPOLIS, COMP_A, COMP_B, DEM_A, DEM_B, DEM_X, FORN_X, FORN_Y, FORN_Z, GOIANIA, JATAI, OF_Q, OF_W, OF_X, OF_Y, P,
     Q, RIO_VERDE, Ambiente, contratos_disponiveis, envelope, erro, exemplo, t, validar_schema,
@@ -53,17 +56,17 @@ def test_ca01_oferta_nova_aparece_na_vitrine(amb):
                                       "quantidadeDisponivel": D("60.00"), "origem": RIO_VERDE, "apta": None}]
 
 
-def test_ca02_evento_de_estoque_mais_antigo_e_ignorado(amb):
+def test_ca02_estoque_vem_do_public_mesmo_com_evento_fora_de_ordem(amb):
+    """DG-73: o evento só avisa; vale o que o Fornecimento gravou no public, em qualquer ordem de chegada."""
     amb.produto(P)
     amb.oferta(OF_X)
     assert amb.estoque(OF_X, "30.00", "12:20") == "aplicado"
-    assert amb.estoque(OF_X, "50.00", "12:10") == "ignorado"
+    atrasado = {"fornecimentoId": OF_X, "quantidadeDisponivel": D("50.00"), "atualizadoEm": "2026-11-20T12:10:00Z"}
+    assert amb.receber("estoque_atualizado", atrasado, agregado=OF_X, hora="12:21") == "aplicado"
     assert ofertas_na_vitrine(amb)[OF_X]["quantidadeDisponivel"] == D("30.00")
-    assert len(amb.repo.tabela("processados")) == 4
     assert dlts(amb) == []
-    amb.atualizar_oferta(OF_X, "12:10", preco="8.50", quantidade="50.00")
-    item = ofertas_na_vitrine(amb)[OF_X]
-    assert (item["preco"], item["quantidadeDisponivel"]) == (D("8.50"), D("30.00"))
+    amb.repo.alterar_oferta(OF_X, ativo=False)
+    assert OF_X not in ofertas_na_vitrine(amb)
 
 
 def test_ca03_alteracao_de_preco_e_oferta_zerada(amb):
@@ -83,14 +86,14 @@ def test_ca04_oferta_com_unidade_diferente_vai_para_a_dlt(amb):
     assert mensagem["payload"]["error"] == "EVENTO_INVALIDO"
     assert mensagem["payload"]["failedAtAttempt"] == 1
     assert mensagem["payload"]["detalhe"] == "Unidade diferente da do produto."
-    assert vitrine(amb)["items"] == []
+    # DG-73: a oferta gravada no public é do produto (sem unidade própria); só o evento estava errado
+    assert [item["fornecimentoId"] for item in vitrine(amb)["items"]] == [OF_X]
 
 
 def test_ca05_estoque_de_oferta_desconhecida_e_ignorado(amb):
     oferta = "34000000-0000-4000-8000-000000000099"
     assert amb.estoque(oferta, "10.00", "12:00") == "ignorado"
-    assert amb.repo.tabela("ofertas") == {}
-    assert len(amb.repo.tabela("processados")) == 1
+    assert amb.repo.tabela("mercado") == {}
     assert amb.publicados() == []
 
 
@@ -105,7 +108,9 @@ def test_ca06_produto_cadastrado_define_a_unidade_do_balanco(amb):
 
 
 def test_ca07_produto_sem_nome_vai_para_a_dlt(amb):
-    assert amb.produto(P, nome="   ") == "dlt"
+    payload = {"produtoId": P, "nome": "   ", "unidade": "TON", "categoria": "GRAOS",
+               "cadastradoEm": "2026-11-20T11:00:00Z"}
+    assert amb.receber("produto_cadastrado", payload, agregado=P) == "dlt"
     assert dlts(amb)[0]["payload"]["error"] == "EVENTO_INVALIDO"
     assert erro(balanco, amb) == "PRODUTO_NAO_ENCONTRADO"
 
@@ -119,7 +124,7 @@ def test_ca08_demanda_unica_aguardando_oferta(amb):
     assert (resposta["situacao"], resposta["saldo"], resposta["emNegociacao"], resposta["saldoNegociavel"]) == (
         "AGUARDANDO", D("50.00"), D("0.00"), D("50.00"))
     assert (balanco(amb)["demandaTotal"], balanco(amb)["situacao"]) == (D("50.00"), "SEM_OFERTA")
-    assert amb.repo.tabela("sugestoes") == {}
+    assert amb.sugestao_ativa() is None
 
 
 def test_ca09_modelo_recorrente_nao_entra_no_balanco(amb):
@@ -129,14 +134,14 @@ def test_ca09_modelo_recorrente_nao_entra_no_balanco(amb):
     assert erro(demanda, amb, "36000000-0000-4000-8000-000000000003") == "DEMANDA_NAO_ENCONTRADA"
 
 
-def test_ca10_ocorrencia_de_demanda_recorrente_entra_no_balanco(amb):
+def test_ca10_ocorrencia_de_demanda_recorrente_e_ignorada(amb):
+    """DG-73: a ocorrência não é gravada no public.demanda (fica no schema do Demanda); o Mercado não a vê."""
     amb.cenario_s()
-    amb.recorrente("36000000-0000-4000-8000-000000000003", "36000000-0000-4000-8000-000000000031", COMP_A, P,
-                   "10.00", hora="12:00")
-    resposta = demanda(amb, "36000000-0000-4000-8000-000000000031")
-    assert (resposta["demandaOrigemId"], resposta["situacao"]) == ("36000000-0000-4000-8000-000000000003",
-                                                                   "AGUARDANDO")
-    assert balanco(amb)["demandaTotal"] == D("60.00")
+    assert amb.recorrente("36000000-0000-4000-8000-000000000003", "36000000-0000-4000-8000-000000000031", COMP_A, P,
+                          "10.00", hora="12:00") == "ignorado"
+    assert erro(demanda, amb, "36000000-0000-4000-8000-000000000031") == "DEMANDA_NAO_ENCONTRADA"
+    assert balanco(amb)["demandaTotal"] == D("50.00")
+    assert amb.publicados() == []
 
 
 def test_ca11_demanda_sem_destino_vai_para_a_dlt(amb):
@@ -153,54 +158,38 @@ def test_ca11_demanda_sem_destino_vai_para_a_dlt(amb):
 def test_ca12_demanda_aguardando_e_cancelada(amb):
     amb.cenario_e()
     s1 = amb.sugestao_ativa()["sugestaoId"]
-    amb.cancelar(DEM_B, COMP_B, hora="12:30")
+    assert amb.cancelar(DEM_B, COMP_B, hora="12:30") == "aplicado"
     resposta = demanda(amb, DEM_B, COMP_B)
-    assert (resposta["situacao"], resposta["encerradaEm"]) == ("CANCELADA", t("12:30"))
+    assert (resposta["situacao"], resposta["encerradaEm"]) == ("CANCELADA", None)   # DG-73: sem data no public
     assert (balanco(amb)["demandaTotal"], balanco(amb)["situacao"]) == (D("50.00"), "OFERTA_SUFICIENTE")
-    desconhecida = "36000000-0000-4000-8000-000000000009"
-    amb.cancelar(desconhecida, COMP_B, hora="12:31")
-    amb.demanda(desconhecida, COMP_B, P, "10.00", hora="12:32")
-    assert demanda(amb, desconhecida, COMP_B)["situacao"] == "CANCELADA"
-    assert balanco(amb)["demandaTotal"] == D("50.00")
     assert amb.sugestao(s1)["situacao"] == "ENCERRADA"
+    desconhecida = "36000000-0000-4000-8000-000000000009"
+    assert amb.cancelar(desconhecida, COMP_B, hora="12:31") == "ignorado"
+    # DG-73: sem cancelamento antecipado; vale o status que o Demanda gravar
+    amb.demanda(desconhecida, COMP_B, P, "10.00", hora="12:32")
+    assert demanda(amb, desconhecida, COMP_B)["situacao"] == "AGUARDANDO"
+    assert balanco(amb)["demandaTotal"] == D("60.00")
 
 
-def test_ca13_cancelar_modelo_recorrente_cancela_ocorrencias_abertas(amb):
+def test_ca13_modelo_recorrente_e_cancelamento_dele_sao_ignorados(amb):
+    """DG-73: o modelo fica no public.demanda com tipo RECORRENTE, mas não é demanda do Mercado."""
     modelo = "36000000-0000-4000-8000-000000000003"
     amb.cenario_s()
-    amb.demanda(modelo, COMP_A, P, "10.00", tipo="RECORRENTE", hora="11:58")
-    amb.recorrente(modelo, "36000000-0000-4000-8000-000000000031", COMP_A, P, "10.00", hora="11:59")
-    amb.recorrente(modelo, "36000000-0000-4000-8000-000000000032", COMP_A, P, "10.00", hora="12:00")
-    assert balanco(amb)["demandaTotal"] == D("70.00")
-    amb.cancelar(modelo, COMP_A, hora="12:10")
-    for ocorrencia in ("36000000-0000-4000-8000-000000000031", "36000000-0000-4000-8000-000000000032"):
-        assert demanda(amb, ocorrencia)["situacao"] == "CANCELADA"
+    assert amb.demanda(modelo, COMP_A, P, "10.00", tipo="RECORRENTE", hora="11:58") == "ignorado"
+    assert amb.cancelar(modelo, COMP_A, hora="12:10") == "ignorado"
     assert balanco(amb)["demandaTotal"] == D("50.00")
-    antes = len(amb.publicados())
-    assert amb.recorrente(modelo, "36000000-0000-4000-8000-000000000033", COMP_A, P, "10.00",
-                          hora="12:20") == "ignorado"
-    assert erro(demanda, amb, "36000000-0000-4000-8000-000000000033") == "DEMANDA_NAO_ENCONTRADA"
-    assert len(amb.publicados()) == antes
-    assert len(amb.repo.tabela("processados")) == 11
+    assert erro(demanda, amb, modelo) == "DEMANDA_NAO_ENCONTRADA"
+    assert amb.publicados() == []
 
 
-def test_ca14_cancelamento_repetido_desconhecido_e_modelo_ainda_desconhecido(amb):
+def test_ca14_cancelamento_repetido_e_desconhecido(amb):
     amb.cenario_s()
     amb.cancelar(DEM_A, COMP_A, hora="12:00")
-    demandas_antes = dict(amb.repo.tabela("demandas"))
-    processados = len(amb.repo.tabela("processados"))
-    assert amb.cancelar(DEM_A, COMP_A, hora="12:01") == "ignorado"
-    amb.cancelar("36000000-0000-4000-8000-000000000098", COMP_B, hora="12:02")
-    assert amb.repo.tabela("demandas") == demandas_antes
-    assert len(amb.repo.tabela("processados")) == processados + 2
-    assert amb.publicados() == []
-    origem = "36000000-0000-4000-8000-000000000004"
-    amb.recorrente(origem, "36000000-0000-4000-8000-000000000041", COMP_B, P, "10.00", hora="12:03")
-    amb.cancelar(origem, COMP_B, hora="12:04")
-    assert demanda(amb, "36000000-0000-4000-8000-000000000041", COMP_B)["situacao"] == "CANCELADA"
-    assert amb.recorrente(origem, "36000000-0000-4000-8000-000000000042", COMP_B, P, "10.00",
-                          hora="12:05") == "ignorado"
-    assert erro(demanda, amb, "36000000-0000-4000-8000-000000000042", COMP_B) == "DEMANDA_NAO_ENCONTRADA"
+    linhas_antes, publico_antes = dict(amb.repo.tabela("mercado")), dict(amb.repo.tabela("demanda"))
+    assert amb.cancelar(DEM_A, COMP_A, hora="12:01") == "aplicado"   # reprocessar não muda nada (DG-73)
+    assert amb.cancelar("36000000-0000-4000-8000-000000000098", COMP_B, hora="12:02") == "ignorado"
+    assert (amb.repo.tabela("mercado"), amb.repo.tabela("demanda")) == (linhas_antes, publico_antes)
+    assert demanda(amb)["situacao"] == "CANCELADA"
     assert amb.publicados() == []
 
 
@@ -211,10 +200,10 @@ def test_ca15_demanda_maior_que_a_oferta(amb):
     resposta = balanco(amb)
     assert resposta == {
         "produtoId": P, "unidade": "TON", "ofertaTotal": D("100.00"), "demandaTotal": D("130.00"),
-        "situacao": "DEMANDA_EXCEDENTE", "situacaoDesde": t("11:57"), "excessoDemanda": D("30.00"),
-        "sugestaoId": amb.sugestao_ativa()["sugestaoId"], "agora": t("12:00"),
+        "situacao": "DEMANDA_EXCEDENTE", "situacaoDesde": None, "excessoDemanda": D("30.00"),
+        "sugestaoId": id_sugestao(P), "agora": t("12:00"),
     }
-    assert amb.sugestao_ativa()["abertaEm"] == t("11:57")
+    assert amb.sugestao_ativa()["situacao"] == "ABERTA"
 
 
 def test_ca16_oferta_cobre_a_demanda(amb):
@@ -259,7 +248,7 @@ def test_ca20_sugestao_some_quando_a_oferta_passa_a_cobrir_a_demanda(amb):
     amb.cenario_e()
     s1 = amb.sugestao_ativa()["sugestaoId"]
     amb.oferta(OF_W, hora="12:30")
-    assert (amb.sugestao(s1)["situacao"], amb.sugestao(s1)["encerradaEm"]) == ("ENCERRADA", t("12:30"))
+    assert amb.sugestao(s1)["situacao"] == "ENCERRADA"
     assert amb.mercado.sugestoes(FORN_X, 1, 10)["items"] == []
     assert balanco(amb)["situacao"] == "OFERTA_SUFICIENTE"
 
@@ -396,18 +385,18 @@ def test_ca33_compra_imediata(amb):
     assert (demanda(amb)["emNegociacao"], demanda(amb)["saldoNegociavel"]) == (D("40.00"), D("10.00"))
 
 
-def test_ca33_idempotencia_no_dominio(amb):
+def test_ca33_repeticao_da_direta_no_dominio(amb):
+    """RN-30 (DG-73): com a chave, a mesma direta (demanda, oferta e quantidade) ainda aberta é devolvida de novo."""
     amb.cenario_s()
-    chave = Idempotencia("escopo-k-1", "hash-30", 201)
-    primeira = amb.direta(COMP_A, DEM_A, OF_Y, "30.00", idempotencia=chave)
-    segunda = amb.direta(COMP_A, DEM_A, OF_Y, "30.00", idempotencia=chave)
+    primeira = amb.direta(COMP_A, DEM_A, OF_Y, "30.00", idempotente=True)
+    segunda = amb.direta(COMP_A, DEM_A, OF_Y, "30.00", idempotente=True)
     assert segunda == primeira
     assert len(amb.publicados("modo_negociacao_definido")) == 1
-    outro = Idempotencia("escopo-k-1", "hash-10", 201)
-    assert erro(amb.direta, COMP_A, DEM_A, OF_Y, "10.00", idempotencia=outro) == "IDEMPOTENCIA_CONFLITO"
-    amb.em("2026-11-21T12:00:00.000Z")
-    vencida = amb.direta(COMP_A, DEM_A, OF_X, "10.00", idempotencia=outro)
-    assert vencida["negociacaoId"] != primeira["negociacaoId"]
+    assert erro(amb.direta, COMP_A, DEM_A, OF_Y, "10.00", idempotente=True) == "NEGOCIACAO_JA_ABERTA"
+    assert erro(amb.direta, COMP_A, DEM_A, OF_Y, "30.00") == "NEGOCIACAO_JA_ABERTA"
+    amb.fechar(primeira["negociacaoId"], "RECUSADO", [], hora="12:30")
+    nova = amb.direta(COMP_A, DEM_A, OF_Y, "30.00", idempotente=True)
+    assert nova["negociacaoId"] != primeira["negociacaoId"]
 
 
 # ---------------------------------------------------------------- RF-09
@@ -438,7 +427,8 @@ def test_ca35_alterar_quantidade_e_sair_do_lote(amb):
     assert ofertas_na_vitrine(amb)[OF_X]["quantidadeDisponivel"] == D("10.00")
     assert amb.remover(FORN_X, s1, OF_X) is None
     sugestao = amb.sugestao(s1)
-    assert (sugestao["situacao"], sugestao["janelaEncerraEm"], sugestao["correlationId"]) == ("ABERTA", None, None)
+    assert (sugestao["situacao"], sugestao["janelaEncerraEm"], sugestao["quantidadeNoLote"]) == ("ABERTA", None, 0)
+    assert amb.repo.tabela("mercado") == {}
     assert ofertas_na_vitrine(amb)[OF_X]["quantidadeDisponivel"] == D("60.00")
 
 
@@ -518,7 +508,8 @@ def test_ca40_lote_fecha_no_fim_da_janela_com_um_unico_fornecedor(amb):
         (OF_X, D("60.00"), D("1.0000"))]
     assert (p["precoInicial"], p["incrementoMinimo"], p["encerraEm"]) == (
         D("480.00"), D("4.80"), "2026-11-21T13:00:00.000Z")
-    assert leilao["correlationId"] == "teste-mrc-09"
+    # DG-73: o correlationId do primeiro aceite não fica no Banco; no agendador, vale o negociacaoId
+    assert leilao["correlationId"] == p["negociacaoId"]
     publicados = len(amb.publicados())
     assert amb.prazos("13:00") == 0
     assert len(amb.publicados()) == publicados
@@ -527,8 +518,9 @@ def test_ca40_lote_fecha_no_fim_da_janela_com_um_unico_fornecedor(amb):
 def test_ca41_oferta_nova_durante_a_formacao_fecha_o_lote(amb):
     s1, _ = ca34(amb)
     amb.oferta(OF_W, hora="12:20")
-    assert amb.sugestao(s1)["situacao"] == "CONVERTIDA"
+    assert amb.sugestao(s1)["situacao"] == "ENCERRADA"
     [leilao] = amb.publicados("leilao_iniciado")
+    assert {linha["status"] for linha in amb.linhas(negociacao_id=leilao["payload"]["negociacaoId"])} == {"ABERTO"}
     assert [i["fornecimentoId"] for i in leilao["payload"]["itens"]] == [OF_X]
     assert leilao["payload"]["iniciaEm"] == "2026-11-20T12:20:00.000Z"
     assert leilao["correlationId"] == "teste-mrc"
@@ -538,11 +530,11 @@ def test_ca42_item_cuja_oferta_encerrou_durante_a_formacao_sai_do_lote(amb):
     s1, _ = ca34(amb)
     amb.estoque(OF_X, "0.00", "12:05", operacao="ENCERRAMENTO")
     amb.prazos("13:00")
-    assert amb.sugestao(s1)["situacao"] == "ENCERRADA"
-    assert amb.repo.tabela("negociacoes") == {}
+    assert amb.repo.tabela("mercado") == {}
     assert amb.publicados() == []
+    # DG-73: a sugestão é a do produto; com o gatilho ainda valendo, volta a ABERTA com o mesmo ID
     nova = amb.sugestao_ativa()
-    assert nova is not None and nova["sugestaoId"] != s1 and nova["situacao"] == "ABERTA"
+    assert (nova["sugestaoId"], nova["situacao"]) == (s1, "ABERTA")
 
 
 def test_ca43_fornecedor_com_leilao_aberto_nao_entra_em_outra_sugestao(amb):
@@ -554,7 +546,7 @@ def test_ca43_fornecedor_com_leilao_aberto_nao_entra_em_outra_sugestao(amb):
     amb.estoque(OF_Y, "20.00", "12:01")
     assert amb.mercado.sugestoes(FORN_Y, 1, 10)["items"] == []
     s2 = amb.sugestao_ativa()["sugestaoId"]
-    assert s2 != s1
+    assert s2 == s1 == id_sugestao(P)
     assert erro(amb.aceitar, FORN_Y, s2, OF_Y, "10.00") == "FORNECEDOR_EM_LEILAO"
 
 
@@ -571,8 +563,7 @@ def test_ca44_acordo_na_direta_abate_o_saldo(amb):
     d2 = amb.direta(COMP_A, DEM_A, OF_X, "20.00", hora="12:40")["negociacaoId"]
     amb.fechar(d2, "ENCERRADO", [(OF_X, "20.00")], comprador=COMP_A, hora="12:50")
     resposta = demanda(amb)
-    assert (resposta["saldo"], resposta["situacao"], resposta["encerradaEm"]) == (D("0.00"), "ATENDIDA",
-                                                                                  t("12:50"))
+    assert (resposta["saldo"], resposta["situacao"], resposta["encerradaEm"]) == (D("0.00"), "ATENDIDA", None)
 
 
 def test_ca45_direta_sem_acordo_devolve_a_quantidade(amb):
@@ -605,13 +596,14 @@ def test_ca47_leilao_deserto_nao_muda_demandas(amb):
 
 def test_ca48_fechamento_desconhecido_repetido_ou_com_demanda_de_outro_comprador(amb):
     l1 = amb.cenario_l()
-    antes = (dict(amb.repo.tabela("negociacoes")), dict(amb.repo.tabela("demandas")), len(amb.publicados()))
+    antes = (dict(amb.repo.tabela("mercado")), len(amb.publicados()))
     assert amb.fechar("31000000-0000-4000-8000-000000000099", "ENCERRADO", [(OF_X, "1.00")], tipo="LEILAO",
                       comprador=COMP_B) == "ignorado"
-    assert (amb.repo.tabela("negociacoes"), amb.repo.tabela("demandas"), len(amb.publicados())) == antes
+    assert (amb.repo.tabela("mercado"), len(amb.publicados())) == antes
     amb.fechar(l1, "ENCERRADO", [(OF_X, "60.00"), (OF_Y, "40.00")], comprador=COMP_B, demanda=DEM_A)
     assert amb.mercado.negociacao(COMP_B, "BUYER", l1)["situacao"] == "CONCLUIDA"
     assert (demanda(amb)["situacao"], demanda(amb)["saldo"]) == ("AGUARDANDO", D("50.00"))
+    assert {linha["demandaId"] for linha in amb.linhas(negociacao_id=l1)} == {None}
     assert amb.fechar(l1, "DESERTO", []) == "ignorado"
     assert amb.mercado.negociacao(COMP_B, "BUYER", l1)["situacao"] == "CONCLUIDA"
 
@@ -619,10 +611,11 @@ def test_ca48_fechamento_desconhecido_repetido_ou_com_demanda_de_outro_comprador
 # ---------------------------------------------------------------- RF-12
 
 def test_ca49_demanda_com_prazo_vencido_sai_do_balanco(amb):
+    """DG-73: a data_limite (30/11) vale até 23:59:59 UTC; o prazo é conferido em cada leitura."""
     amb.cenario_s()
-    assert amb.prazos("2026-11-30T23:59:59.000Z") == 0
-    assert demanda(amb)["prazoVencido"] is False
-    assert amb.prazos("2026-11-30T23:59:59.001Z") == 1
+    amb.em("2026-11-30T23:59:59.000Z")
+    assert (demanda(amb)["prazoVencido"], balanco(amb)["demandaTotal"]) == (False, D("50.00"))
+    amb.em("2026-11-30T23:59:59.001Z")
     resposta = demanda(amb)
     assert (resposta["situacao"], resposta["prazoVencido"], resposta["encerradaEm"]) == ("AGUARDANDO", True, None)
     assert balanco(amb)["demandaTotal"] == D("0.00")
@@ -648,7 +641,7 @@ def test_ca50_cada_empresa_ve_leiloes_e_as_proprias_diretas(amb):
 
 def test_ca51_leilao_aberto_mostra_que_a_oferta_passou_a_cobrir_a_demanda(amb):
     l1 = amb.cenario_l()
-    s1 = amb.sugestao(amb.repo.tabela("negociacoes")[l1]["sugestaoId"])["sugestaoId"]
+    s1 = id_sugestao(P)
     amb.estoque(OF_X, "0.00", "12:15")
     amb.estoque(OF_Y, "0.00", "12:15")
     amb.oferta(OF_W, hora="12:30")
@@ -666,7 +659,7 @@ def test_ca51_leilao_aberto_mostra_que_a_oferta_passou_a_cobrir_a_demanda(amb):
              "valorItem": D("300.00"), "participacao": D("0.3846"), "origem": JATAI},
         ],
         "definidaEm": t("12:10"), "encerradaEm": None,
-        "contextoProduto": {"situacao": "OFERTA_SUFICIENTE", "desde": t("12:30")}, "agora": t("13:00"),
+        "contextoProduto": {"situacao": "OFERTA_SUFICIENTE", "desde": None}, "agora": t("13:00"),
     }
 
 
@@ -688,12 +681,12 @@ def test_ca55_mesma_demanda_entregue_cinco_vezes(amb):
     amb.em("11:55")
     mensagem = envelope("demanda_criada", amb.payload_demanda(DEM_A, COMP_A, P, "50.00", preco_maximo="9.00"),
                         agregado=DEM_A, timestamp="2026-11-20T11:55:00.000Z")
+    amb.repo.gravar_demanda(DEM_A, COMP_A, P, 50, preco_maximo="9.00", criada_em=t("11:55"))
     resultados = [amb.mercado.consumir("demanda_criada", mensagem) for _ in range(5)]
-    assert resultados == ["aplicado"] + ["duplicado"] * 4
-    assert list(amb.repo.tabela("demandas")) == [DEM_A]
+    # DG-73: sem processed_events; reprocessar lê o mesmo public e não muda nada
+    assert resultados == ["aplicado"] * 5
     assert balanco(amb)["demandaTotal"] == D("50.00")
-    assert [chave for chave in amb.repo.tabela("processados") if chave[1] == mensagem["eventId"]] == [
-        ("demanda-service", mensagem["eventId"])]
+    assert (amb.repo.tabela("mercado"), amb.publicados()) == ({}, [])
 
 
 def test_ca56_envelope_sem_payload_duas_vezes(amb):
@@ -710,7 +703,6 @@ def test_ca56_envelope_sem_payload_duas_vezes(amb):
         assert dlt["correlationId"] == "teste-mrc-dem"
         if contratos_disponiveis():
             validar_schema("mercado.dlt", dlt)
-    assert amb.repo.tabela("processados") == {}
     if contratos_disponiveis():
         esperado = exemplo("mercado.dlt")["payload"]
         assert {k: v for k, v in dlts(amb)[0]["payload"].items()} == esperado
@@ -730,7 +722,6 @@ def test_ca57_banco_indisponivel_e_falha_persistente(amb):
     with pytest.raises(RepositorioIndisponivel):
         amb.mercado.consumir("demanda_criada", mensagem)
     assert amb.publicados() == []
-    assert amb.repo.tabela("processados") == {}
     amb.repo.falhar("transacao", ValueError)
     assert amb.mercado.consumir("demanda_criada", mensagem) == "dlt"
     assert amb.clock.esperas == [1, 2]
@@ -742,12 +733,36 @@ def test_ca57_banco_indisponivel_e_falha_persistente(amb):
 
 
 def test_falha_de_banco_no_meio_do_efeito_desfaz_tudo(amb):
-    amb.cenario_s()
-    amb.repo.falhar("salvar_situacao_balanco", RepositorioIndisponivel)
+    amb.cenario_e()
+    s1 = amb.sugestao_ativa()["sugestaoId"]
+    amb.aceitar(FORN_X, s1, OF_X, "60.00", hora="12:00")
+    amb.repo.falhar("atualizar_linha", RepositorioIndisponivel)
     with pytest.raises(RepositorioIndisponivel):
-        amb.dem_b()
-    assert DEM_B not in amb.repo.tabela("demandas")
-    assert amb.repo.tabela("sugestoes") == {}
+        amb.aceitar(FORN_Y, s1, OF_Y, "40.00", hora="12:10")
+    assert {linha["status"] for linha in amb.repo.tabela("mercado").values()} == {"FORMACAO"}
+    assert len(amb.repo.tabela("mercado")) == 1
+    assert amb.publicados() == []
+
+
+def test_broker_fora_desfaz_a_operacao_e_reentrega_a_mensagem(amb):
+    """DG-73: sem outbox, a publicação é a última coisa antes do commit; se o broker falha, nada fica gravado."""
+    amb.cenario_s()
+    amb.bus.falhar_envio = True
+    with pytest.raises(BrokerIndisponivel):
+        amb.direta(COMP_A, DEM_A, OF_Y, "30.00")
+    assert amb.repo.tabela("mercado") == {}
+    amb.dem_b()   # gatilho sem lote: não publica nada, então não depende do broker
+    s1 = amb.sugestao_ativa()["sugestaoId"]
+    amb.aceitar(FORN_X, s1, OF_X, "60.00", hora="12:00")
+    mensagem = envelope("estoque_atualizado", {"fornecimentoId": OF_W, "quantidadeDisponivel": D("1.00"),
+                                               "atualizadoEm": "2026-11-20T12:20:00Z"}, agregado=OF_W)
+    amb.repo.gravar_oferta(OF_W, FORN_Z, P, "8.20", 200)
+    with pytest.raises(BrokerIndisponivel):
+        amb.mercado.consumir("estoque_atualizado", mensagem)   # o lote fecharia: a mensagem volta para o Kafka
+    assert {linha["status"] for linha in amb.repo.tabela("mercado").values()} == {"FORMACAO"}
+    amb.bus.falhar_envio = False
+    assert amb.mercado.consumir("estoque_atualizado", mensagem) == "aplicado"
+    assert [topico for topico, _, _ in amb.bus.publicados] == ["modo_negociacao_definido", "leilao_iniciado"]
 
 
 # ---------------------------------------------------------------- RF-17
@@ -770,14 +785,16 @@ def test_rnf03_envelope_dos_eventos_publicados(amb):
         assert (mensagem["eventType"], mensagem["eventVersion"], mensagem["source"]) == (topico, "1.0",
                                                                                          "mercado-service")
         assert mensagem["timestamp"] == "2026-11-20T12:10:00.000Z"
-        assert uuid.UUID(mensagem["eventId"]).version == 4
+        # DG-73: eventId fixo por tópico e negociação (uuid5), para a repetição sem outbox chegar como duplicata
+        assert mensagem["eventId"] == id_evento(topico, chave)
+        assert uuid.UUID(mensagem["eventId"]).version == 5
     assert len({mensagem["eventId"] for mensagem in eventos}) == len(eventos)
 
 
 def test_rnf04_aplicacoes_com_repositorios_diferentes_nao_compartilham_estado():
     primeira, segunda = Ambiente(), Ambiente()
     primeira.cenario_e()
-    assert segunda.repo.tabela("demandas") == {}
+    assert segunda.repo.tabela("demanda") == {}
     assert segunda.sugestao_ativa() is None
     assert erro(segunda.mercado.balanco, P) == "PRODUTO_NAO_ENCONTRADO"
 
@@ -790,6 +807,13 @@ def test_handlers_dos_nove_topicos():
                    "estoque_atualizado", "demanda_criada", "demanda_recorrente_gerada", "demanda_cancelada",
                    "negociacao_fechada"):
         bus.subscribe(topico, mercado.handler(topico))
+    assert set(bus.assinaturas) == set(mercado_topicos())
+    repo.gravar_produto(P, "Milho", "TON")
     bus.entregar("produto_cadastrado", envelope("produto_cadastrado", {
         "produtoId": P, "nome": "Milho", "unidade": "TON", "cadastradoEm": "2026-11-20T11:00:00Z"}, agregado=P))
-    assert repo.tabela("produtos")[P]["nome"] == "Milho"
+    assert bus.publicados == []
+
+
+def mercado_topicos():
+    from app.dominio import TOPICOS_CONSUMIDOS
+    return TOPICOS_CONSUMIDOS

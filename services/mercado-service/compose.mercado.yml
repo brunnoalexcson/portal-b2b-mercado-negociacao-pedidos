@@ -8,7 +8,6 @@ x-mercado: &mercado
   build: *mercado-build
   environment:
     DATABASE_URL: ${MERCADO_DATABASE_URL:?Informe a DSN de svc_mercado}
-    MERCADO_BDSD_HIBRIDO: ${MERCADO_BDSD_HIBRIDO:-}
     KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-rp-0:9092,rp-1:9092,rp-2:9092}
     KAFKA_GROUP_ID: ${KAFKA_GROUP_ID:-mercado-service-v1}
     JWKS_URL: ${JWKS_URL:-http://gateway:8080/.well-known/jwks.json}
@@ -29,11 +28,14 @@ services:
     <<: *mercado
   app2-mercado:
     <<: *mercado
+  # DG-73: o pg-primary do kit já carrega o baseline do BDSD e dá às roles svc_* acesso ao public; este serviço só
+  # cria public.mercado (banco/001_mercado.sql) se ela ainda não existe, com um usuário que cria tabelas no public
+  # (o portal_admin do kit). Na AWS a tabela vem das migrations do BDSD.
   mercado-migrate:
     build: *mercado-build
-    command: ["python", "-m", "alembic", "upgrade", "head"]
+    command: ["python", "-m", "app.banco", "--conceder", "svc_mercado"]
     environment:
-      MIGRATION_DATABASE_URL: ${MERCADO_MIGRATION_DATABASE_URL:?Informe a DSN de portal_ddl}
+      MIGRATION_DATABASE_URL: ${MERCADO_MIGRATION_DATABASE_URL:?Informe a DSN de quem cria tabelas no public}
     depends_on:
       - pg-primary
     networks: [portal-net]

@@ -5,8 +5,7 @@
 !app/**
 !tests/
 !tests/**
-!migracoes/
-!migracoes/**
-!alembic.ini
+!banco/
+!banco/**
 !Dockerfile
 **/__pycache__

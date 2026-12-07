@@ -1,6 +1,8 @@
-"""Fluxo real no `compose.demo.yml`: Kafka → PostgreSQL → outbox → Kafka e API pelo gateway com duas réplicas.
+"""Fluxo real no `compose.demo.yml`: public do Banco + Kafka → Mercado → public.mercado → Kafka, e a API pelo gateway
+com duas réplicas.
 
-Roda só com `MERCADO_DEMO=1` (serviço `teste` do Compose)."""
+DG-73: como os outros serviços fazem, o teste grava no public (com `MERCADO_DEMO_ADMIN_URL`) e depois publica o
+evento. Roda só com `MERCADO_DEMO=1` (serviço `teste` do Compose)."""
 import asyncio
 import os
 import time
@@ -12,7 +14,9 @@ import psycopg
 import pytest
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 
+from app.dominio import id_evento
 from app.jsonio import dumps, loads
+from tests.publico import Publico
 
 pytestmark = pytest.mark.skipif(os.getenv("MERCADO_DEMO") != "1", reason="só no compose.demo.yml")
 
@@ -20,7 +24,10 @@ API = os.getenv("MERCADO_API_URL", "http://gateway:8080")
 IDENTITY = os.getenv("MERCADO_IDENTITY_URL", "http://identity:8000")
 KAFKA = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "broker:9092")
 DSN = os.getenv("DATABASE_URL", "")
+ADMIN = os.getenv("MERCADO_DEMO_ADMIN_URL", "")
 RODADA = uuid4().hex[:12]
+RIO_VERDE, JATAI, ANAPOLIS = ({"cidade": "Rio Verde", "uf": "GO"}, {"cidade": "Jataí", "uf": "GO"},
+                              {"cidade": "Anápolis", "uf": "GO"})
 D = Decimal
 TIPOS = {"comp-a": "30000001", "forn-x": "30000002", "forn-y": "30000003", "prd": "35000001",
          "prd-lote": "35000002", "of-x": "34000001", "of-y": "34000002", "dem-a": "36000001",
@@ -114,10 +121,10 @@ def produto(produto_id):
         "cadastradoEm": "2026-11-20T11:00:00.000Z"}))
 
 
-def oferta(oferta_id, fornecedor, produto_id, preco, quantidade):
+def oferta(oferta_id, fornecedor, produto_id, preco, quantidade, origem=RIO_VERDE):
     return ("fornecimento_criado", oferta_id, envelope("fornecimento_criado", "fornecimentos-service", oferta_id, {
         "fornecimentoId": oferta_id, "fornecedorId": fornecedor, "produtoId": produto_id, "unidade": "TON",
-        "preco": D(preco), "quantidadeDisponivel": D(quantidade), "origem": {"cidade": "Rio Verde", "uf": "GO"},
+        "preco": D(preco), "quantidadeDisponivel": D(quantidade), "origem": origem,
         "criadoEm": "2026-11-20T11:40:00.000Z"}))
 
 
@@ -133,6 +140,29 @@ def pronto():
     esperar(lambda: httpx.get(f"{API}/health/ready", timeout=3).status_code == 200, limite=120)
 
 
+@pytest.fixture(scope="module")
+def publico():
+    if not ADMIN:
+        pytest.fail("MERCADO_DEMO_ADMIN_URL é obrigatória: o teste grava no public como os outros serviços")
+    return Publico(ADMIN)
+
+
+def gravar(publico, produto_id, oferta_id, fornecedor, preco, quantidade, demanda_id, quantidade_demanda,
+           origem=RIO_VERDE):
+    """O que Produtos, Fornecimento, Demanda e Identity gravam antes de publicar os eventos."""
+    publico.produto(produto_id, "Milho em grão", "TON")
+    publico.endereco(fornecedor, origem)
+    publico.fornecimento(oferta_id, fornecedor, produto_id, preco, quantidade)
+    publico.endereco(COMPRADOR, ANAPOLIS)
+    publico.demanda(demanda_id, COMPRADOR, produto_id, quantidade_demanda, preco_maximo="9.00")
+
+
+def linhas(negociacao_id):
+    with psycopg.connect(DSN) as conexao:   # svc_mercado lê e grava public.mercado
+        return conexao.execute("SELECT status, quantidade FROM public.mercado WHERE negociacao_id = %s "
+                               "ORDER BY fornecimento_id", (negociacao_id,)).fetchall()
+
+
 def balanco(produto_id):
     return loads(chamar("GET", f"/api/v1/mercado/produtos/{produto_id}/balanco", COMPRADOR, "BUYER").text)
 
@@ -144,29 +174,32 @@ def test_publico_e_autenticacao():
     assert "http_requests_total" in httpx.get(f"{API}/metrics", timeout=3).text
 
 
-def test_direta_ponta_a_ponta_com_entrega_repetida():
+def test_direta_ponta_a_ponta_com_entrega_repetida(publico):
+    gravar(publico, PRODUTO, OFERTA, FORN_X, "7.50", 40, DEMANDA, 50)
     duplicada = demanda(DEMANDA, PRODUTO, "50", event_id=str(uuid4()))
     publicar(produto(PRODUTO), oferta(OFERTA, FORN_X, PRODUTO, "7.50", "40"), *([duplicada] * 5))
     esperar(lambda: balanco(PRODUTO).get("demandaTotal") == 50)
-    with psycopg.connect(DSN) as conexao:
-        assert conexao.execute("SELECT count(*) FROM mercado.processed_events WHERE event_id=%s",
-                               (duplicada[2]["eventId"],)).fetchone()[0] == 1
-        assert conexao.execute("SELECT count(*) FROM mercado.demanda WHERE demanda_id=%s",
-                               (DEMANDA,)).fetchone()[0] == 1
     corpo = {"demandaId": DEMANDA, "fornecimentoId": OFERTA, "quantidade": 30}
     cabecalhos = {"X-Correlation-Id": f"direta-{RODADA}", "Idempotency-Key": f"k-{RODADA}"}
     resposta = chamar("POST", "/api/v1/mercado/negociacoes", COMPRADOR, "BUYER", json=corpo, headers=cabecalhos)
     assert resposta.status_code == 201, resposta.text
     repetida = chamar("POST", "/api/v1/mercado/negociacoes", COMPRADOR, "BUYER", json=corpo, headers=cabecalhos)
-    assert (repetida.status_code, repetida.text) == (201, resposta.text)
+    # RN-30 (DG-73): a repetição devolve a mesma direta aberta; só o `agora` é o da repetição
+    assert repetida.status_code == 201
+    assert {k: v for k, v in repetida.json().items() if k != "agora"} == {
+        k: v for k, v in resposta.json().items() if k != "agora"}
     negociacao = resposta.json()["negociacaoId"]
     assert resposta.headers["location"] == f"/api/v1/mercado/negociacoes/{negociacao}"
+    assert linhas(negociacao) == [("ABERTO", 30)]
     eventos = ler("modo_negociacao_definido", lambda v: v.get("aggregateId") == negociacao)
     assert len(eventos) == 1
     chave, evento = eventos[0]
     assert chave == negociacao and evento["correlationId"] == f"direta-{RODADA}"
+    assert evento["eventId"] == id_evento("modo_negociacao_definido", negociacao)
     assert evento["payload"]["valorReferencia"] == D("225.00")
-    print(f"\nDireta {negociacao}: evento {evento['eventId']} publicado pela outbox")
+    assert evento["payload"]["ofertas"][0]["origem"] == RIO_VERDE
+    assert evento["payload"]["demandas"][0]["destino"] == ANAPOLIS
+    print(f"\nDireta {negociacao}: evento {evento['eventId']} publicado antes do commit (sem outbox)")
 
     publicar(("negociacao_fechada", negociacao, envelope("negociacao_fechada", "negociacao-service", negociacao, {
         "negociacaoId": negociacao, "tipo": "VENDA_DIRETA", "status": "ENCERRADO", "compradorId": COMPRADOR,
@@ -176,10 +209,12 @@ def test_direta_ponta_a_ponta_com_entrega_repetida():
             ["saldo"] == 20)
     detalhe = chamar("GET", f"/api/v1/mercado/negociacoes/{negociacao}", FORN_X, "SUPPLIER").json()
     assert detalhe["situacao"] == "CONCLUIDA"
+    assert linhas(negociacao) == [("ENCERRADO", 30)]
 
 
-def test_lote_fecha_e_publica_modo_e_leilao_iniciado():
-    publicar(produto(PRODUTO_LOTE), oferta(OFERTA_LOTE, FORN_Y, PRODUTO_LOTE, "5.00", "10"),
+def test_lote_fecha_e_publica_modo_e_leilao_iniciado(publico):
+    gravar(publico, PRODUTO_LOTE, OFERTA_LOTE, FORN_Y, "5.00", 10, DEMANDA_LOTE, 20, origem=JATAI)
+    publicar(produto(PRODUTO_LOTE), oferta(OFERTA_LOTE, FORN_Y, PRODUTO_LOTE, "5.00", "10", origem=JATAI),
              demanda(DEMANDA_LOTE, PRODUTO_LOTE, "20"))
     sugestao = esperar(lambda: balanco(PRODUTO_LOTE).get("sugestaoId"))
     itens = chamar("GET", "/api/v1/mercado/sugestoes-leilao?size=100", FORN_Y, "SUPPLIER").json()["items"]
@@ -195,6 +230,8 @@ def test_lote_fecha_e_publica_modo_e_leilao_iniciado():
     assert modo["payload"]["modo"] == "LEILAO_DIRETO" and chave == negociacao
     assert (leilao["payload"]["precoInicial"], leilao["payload"]["incrementoMinimo"]) == (D("50.00"), D("0.50"))
     assert leilao["correlationId"] == f"lote-{RODADA}"
+    assert leilao["payload"]["itens"][0]["origem"] == JATAI
+    assert linhas(negociacao) == [("ABERTO", 10)]
     print(f"\nLeilão {negociacao}: modo {modo['eventId']} e leilao_iniciado {leilao['eventId']}")
 
 

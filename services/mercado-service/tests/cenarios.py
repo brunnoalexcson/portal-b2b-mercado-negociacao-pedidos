@@ -1,4 +1,7 @@
-"""Massa de teste comum do §8.0 e montagem dos cenários S, E e L sobre os dublês."""
+"""Massa de teste comum do §8.0 e montagem dos cenários S, E e L sobre os dublês.
+
+DG-73: cada ajudante que simula outro serviço grava no `public` em memória, como o dono grava antes de publicar, e
+depois entrega o evento ao Mercado."""
 import json
 import os
 from datetime import datetime
@@ -131,12 +134,27 @@ class Ambiente:
         return self.bus.do_topico(topico)
 
     def sugestao_ativa(self, produto: str = P) -> dict | None:
+        """A sugestão ABERTA ou EM_FORMACAO do produto, como na API-10 (DG-73: calculada, não gravada)."""
         with self.repo.transacao():
-            return self.repo.obter_sugestao_ativa(produto)
+            estado = self.mercado._estado(produto, self.clock.agora)
+            if estado.sugestao is None:
+                return None
+            return self.mercado._projecao_sugestao(estado, "", self.clock.agora)
 
-    def sugestao(self, sugestao_id: str) -> dict:
+    def sugestao(self, sugestao_id: str) -> dict | None:
+        """A sugestão de um ID (a do produto, DG-73): ABERTA, EM_FORMACAO, ou ENCERRADA quando o produto não tem
+        sugestão agora (inclusive depois de virar leilão)."""
         with self.repo.transacao():
-            return self.repo.obter_sugestao(sugestao_id)
+            produto = self.mercado._produto_da_sugestao(sugestao_id)
+            if produto is None:
+                return None
+            estado = self.mercado._estado(produto, self.clock.agora)
+            return self.mercado._projecao_sugestao(estado, "", self.clock.agora)
+
+    def linhas(self, **filtros) -> list[dict]:
+        """Linhas de `public.mercado`, com os campos que o repositório junta (fornecedor, comprador e origem)."""
+        with self.repo.transacao():
+            return self.repo.listar_linhas(**filtros)
 
     # ------------------------------------------------------------ eventos consumidos
 
@@ -146,6 +164,7 @@ class Ambiente:
         return self.mercado.consumir(topico, mensagem)
 
     def produto(self, produto=P, nome="Milho em grão", unidade="TON", hora="11:00", topico="produto_cadastrado"):
+        self.repo.gravar_produto(produto, nome, unidade)
         campo = "cadastradoEm" if topico == "produto_cadastrado" else "atualizadoEm"
         payload = {"produtoId": produto, "nome": nome, "unidade": unidade, "categoria": "GRAOS",
                    campo: instante(t(hora))}
@@ -161,6 +180,9 @@ class Ambiente:
         origem = base[4] if origem == "padrao" else origem
         hora = hora or base[5]
         campo = "criadoEm" if topico == "fornecimento_criado" else "atualizadoEm"
+        self.repo.gravar_oferta(fornecimento, fornecedor, produto, preco, quantidade)
+        if origem is not None:
+            self.repo.gravar_endereco(fornecedor, origem)
         payload = {"fornecimentoId": fornecimento, "fornecedorId": fornecedor, "produtoId": produto,
                    "unidade": unidade, "preco": preco, "quantidadeDisponivel": quantidade, "origem": origem,
                    campo: instante(t(hora)), **extras}
@@ -170,6 +192,8 @@ class Ambiente:
         return self.oferta(fornecimento, hora=hora, topico="fornecimento_atualizado", **mudancas)
 
     def estoque(self, fornecimento, quantidade, hora, operacao=None):
+        if fornecimento.lower() in self.repo.tabela("fornecimento"):
+            self.repo.alterar_oferta(fornecimento, quantidade_disponivel=int(D(quantidade)))
         payload = {"fornecimentoId": fornecimento, "quantidadeDisponivel": D(quantidade),
                    "atualizadoEm": instante(t(hora))}
         if operacao:
@@ -185,6 +209,11 @@ class Ambiente:
 
     def demanda(self, demanda, comprador, produto, quantidade, *, hora="11:55", **campos):
         payload = self.payload_demanda(demanda, comprador, produto, quantidade, hora=hora, **campos)
+        prazo = payload["prazoDesejado"]
+        self.repo.gravar_demanda(demanda, comprador, produto, quantidade, tipo=payload["tipo"],
+                                 preco_maximo=payload["precoMaximo"],
+                                 data_limite=None if prazo is None else ler_instante(prazo).date(), criada_em=t(hora))
+        self.repo.gravar_endereco(comprador, payload["destino"])
         return self.receber("demanda_criada", payload, agregado=demanda, hora=hora)
 
     def recorrente(self, origem, ocorrencia, comprador, produto, quantidade, *, hora="11:56", preco_maximo=None,
@@ -196,6 +225,9 @@ class Ambiente:
         return self.receber("demanda_recorrente_gerada", payload, agregado=origem, hora=hora)
 
     def cancelar(self, demanda, comprador, hora="12:30", **opcoes):
+        gravada = self.repo.tabela("demanda").get(demanda.lower())
+        if gravada is not None and gravada["comprador_id"] == comprador.lower():
+            self.repo.alterar_demanda(demanda, status="CANCELADA")
         payload = {"demandaId": demanda, "compradorId": comprador, "motivo": "Compra feita por outro canal",
                    "canceladoEm": instante(t(hora))}
         return self.receber("demanda_cancelada", payload, agregado=demanda, hora=hora, **opcoes)
@@ -203,9 +235,8 @@ class Ambiente:
     def fechar(self, negociacao, status, alocacoes=(), *, tipo=None, comprador=None, demanda=None, hora=None,
                produto=P):
         if tipo is None:
-            with self.repo.transacao():
-                registrada = self.repo.obter_negociacao(negociacao)
-            tipo = "LEILAO" if registrada and registrada["modo"] == "LEILAO_DIRETO" else "VENDA_DIRETA"
+            registradas = self.linhas(negociacao_id=negociacao)
+            tipo = "LEILAO" if registradas and registradas[0]["modo"] == "LEILAO_DIRETO" else "VENDA_DIRETA"
         payload = {"negociacaoId": negociacao, "tipo": tipo, "status": status, "compradorId": comprador,
                    "demandaId": demanda, "produtoId": produto,
                    "alocacoes": [{"fornecimentoId": fornecimento, "fornecedorId": FORN_X, "pedidoId": str(uuid4()),
@@ -216,10 +247,10 @@ class Ambiente:
     # ------------------------------------------------------------ comandos (API-07, API-11 a API-13)
 
     def direta(self, empresa, demanda, fornecimento, quantidade, *, hora=None, compra_imediata=False,
-               correlacao="teste-mrc-05", idempotencia=None):
+               correlacao="teste-mrc-05", idempotente=False):
         self.em(hora)
         return self.mercado.abrir_direta(empresa, demanda, fornecimento, D(quantidade), compra_imediata,
-                                         correlacao, idempotencia)
+                                         correlacao, idempotente)
 
     def aceitar(self, empresa, sugestao, fornecimento, quantidade, *, hora=None, correlacao="teste-mrc-09"):
         self.em(hora)

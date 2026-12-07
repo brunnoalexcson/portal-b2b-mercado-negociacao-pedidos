@@ -1,5 +1,9 @@
-"""Popula a demonstração: publica no Kafka 1 produto, 2 ofertas e 2 demandas (demanda > oferta) e imprime os IDs,
-corpos prontos para o /docs e um token de 2 h para cada empresa.
+"""Popula a demonstração: grava no public do Banco 4 empresas com endereço, 1 produto, 2 ofertas e 2 demandas
+(demanda > oferta), como Identity, Produtos, Fornecimento e Demanda gravam, publica os eventos deles no Kafka e imprime
+os IDs, corpos prontos para o /docs e um token de 2 h para cada empresa.
+
+DG-73: o Mercado lê produto, oferta e demanda do public; o evento só avisa que algo mudou. Por isso a carga grava no
+public antes de publicar (com MERCADO_DEMO_ADMIN_URL, um usuário que grava nessas tabelas).
 
 Roda na imagem de teste pelo Compose: serviço `popular` do compose.demo.yml."""
 import asyncio
@@ -14,10 +18,12 @@ import httpx
 from aiokafka import AIOKafkaProducer
 
 from app.jsonio import dumps, instante
+from tests.publico import Publico
 
 API = os.getenv("MERCADO_API_URL", "http://gateway:8080")
 IDENTITY = os.getenv("MERCADO_IDENTITY_URL", "http://identity:8000")
 KAFKA = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "broker:9092")
+ADMIN = os.getenv("MERCADO_DEMO_ADMIN_URL", "")
 D = Decimal
 
 SUFIXO = uuid4().hex[:12]
@@ -65,6 +71,22 @@ def demanda(demanda_id, comprador, quantidade, preco_maximo, cidade):
         "destino": {"cidade": cidade, "uf": "GO"}, "prazoDesejado": None, "tipo": "UNICA", "criadoEm": agora()})
 
 
+CIDADES = {FORN_X: "Rio Verde", FORN_Y: "Jataí", COMP_A: "Anápolis", COMP_B: "Goiânia"}
+
+
+def gravar_no_public():
+    """O que os donos gravam antes de publicar: empresas e endereços (Identity), produto, ofertas e demandas."""
+    publico = Publico(ADMIN)
+    for nome, (empresa, _) in EMPRESAS.items():
+        publico.empresa(empresa, f"{nome} (demo {SUFIXO})")
+        publico.endereco(empresa, {"cidade": CIDADES[empresa], "uf": "GO"})
+    publico.produto(PRODUTO, "Milho em grão", "TON")
+    publico.fornecimento(OFERTA_X, FORN_X, PRODUTO, "8.00", 60)
+    publico.fornecimento(OFERTA_Y, FORN_Y, PRODUTO, "7.50", 40)
+    publico.demanda(DEMANDA_A, COMP_A, PRODUTO, 50, preco_maximo="9.00")
+    publico.demanda(DEMANDA_B, COMP_B, PRODUTO, 80)
+
+
 EVENTOS = [
     evento("produto_cadastrado", "produtos-service", PRODUTO, {
         "produtoId": PRODUTO, "nome": "Milho em grão", "unidade": "TON", "cadastradoEm": agora()}),
@@ -106,7 +128,10 @@ def esperar(condicao, limite, descricao):
 
 
 def main():
+    if not ADMIN:
+        sys.exit("Informe MERCADO_DEMO_ADMIN_URL: a carga grava no public como os outros serviços (DG-73).")
     esperar(lambda: httpx.get(f"{API}/health/ready", timeout=3).status_code == 200, 120, "o /health/ready")
+    gravar_no_public()
     asyncio.run(publicar())
     leitura = token(COMP_A, "BUYER", 5)
 

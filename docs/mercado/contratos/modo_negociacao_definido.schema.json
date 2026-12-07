@@ -140,7 +140,11 @@
                 "exclusiveMinimum": 0
               },
               "destino": {
-                "type": "object",
+                "description": "Endereço principal do comprador em public.endereco (DG-73); null quando o comprador não tem endereço principal com cidade e UF.",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "required": [
                   "cidade",
                   "uf"

@@ -38,7 +38,7 @@ def create_app(event_bus: EventBus, clock: Clock, repositorio: MercadoRepositori
 
 
 def executar_prazos(app: fastapi.FastAPI) -> int:
-    """Fecha as janelas de adesão vencidas e marca as demandas com prazo vencido em `clock.now()` (RN-33)."""
+    """Fecha os lotes com a janela de adesão vencida ou sem o gatilho da RN-16 em `clock.now()` (RN-33)."""
     return app.state.mercado.executar_prazos()
 
 
@@ -100,7 +100,6 @@ def ler_config(ambiente) -> ConfigMercado:
 
 def criar_app_real() -> fastapi.FastAPI:
     """`uvicorn app.main:criar_app_real --factory --host 0.0.0.0 --port ${PORT:-8105}`."""
-    from app.adaptadores.bdsd import RepositorioPostgresBdsd
     from app.adaptadores.jwks import ChavesJwks
     from app.adaptadores.kafka import EventBusKafka, opcoes_seguranca
     from app.adaptadores.postgres import RepositorioPostgres
@@ -110,13 +109,10 @@ def criar_app_real() -> fastapi.FastAPI:
     config = ler_config(os.environ)
     seguranca_kafka = opcoes_seguranca(os.environ)  # RNF-20: configuração incompleta impede a subida
     clock = RelogioSistema()
-    # DG-72: com MERCADO_BDSD_HIBRIDO=1, produtos e ofertas vêm do public do Banco (DR-BD-002)
-    usar_bdsd = os.getenv("MERCADO_BDSD_HIBRIDO") == "1"
-    tipo_repositorio = RepositorioPostgresBdsd if usar_bdsd else RepositorioPostgres
-    repositorio = tipo_repositorio(os.environ["DATABASE_URL"])
-    bus = EventBusKafka(repositorio, os.environ["KAFKA_BOOTSTRAP_SERVERS"],
-                        os.getenv("KAFKA_GROUP_ID", "mercado-service-v1"), clock,
-                        seguranca=seguranca_kafka)
+    # DG-73: lê o public do Banco (DR-BD-002) e grava só public.mercado
+    repositorio = RepositorioPostgres(os.environ["DATABASE_URL"])
+    bus = EventBusKafka(os.environ["KAFKA_BOOTSTRAP_SERVERS"], os.getenv("KAFKA_GROUP_ID", "mercado-service-v1"),
+                        clock, seguranca=seguranca_kafka)
     app = create_app(bus, clock, repositorio, ChavesJwks(os.getenv("JWKS_URL", JWKS_PADRAO)), config,
                      os.getenv("JWT_ISSUER", "identity-service"), os.getenv("JWT_AUDIENCE", "b2b-platform"))
     configurar_rastreamento(app)
@@ -135,8 +131,7 @@ def criar_app_real() -> fastapi.FastAPI:
     async def ciclo_de_vida(_app):
         repositorio.pool.open(wait=False)
         tarefas = [asyncio.create_task(bus.run()), asyncio.create_task(agendador())]
-        log.info("mercado-service iniciado na porta %s%s", os.getenv("PORT", PORTA),
-                 " (produtos e ofertas do public do Banco)" if usar_bdsd else "")
+        log.info("mercado-service iniciado na porta %s", os.getenv("PORT", PORTA))
         try:
             yield
         finally:

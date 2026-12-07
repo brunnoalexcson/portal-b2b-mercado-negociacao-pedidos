@@ -14,9 +14,9 @@ from starlette.responses import Response
 
 from app import contratos
 from app.contratos import MAX_QUANTIDADE, UUID_TEXTO, EventoInvalido
-from app.dominio import ErroMercado, Idempotencia, Mercado
-from app.jsonio import dumps, fingerprint, loads
-from app.portas import ChavesPublicas, Clock, EventBus, MercadoRepositorio, RepositorioIndisponivel
+from app.dominio import ErroMercado, Mercado
+from app.jsonio import dumps, loads
+from app.portas import ChavesPublicas, Clock, DependenciaIndisponivel, EventBus, MercadoRepositorio
 
 log = logging.getLogger("app.http")
 
@@ -46,7 +46,6 @@ ERROS = {
     "SUGESTAO_ENCERRADA": (409, "Conflito", "A sugestão de leilão não aceita mais mudanças."),
     "ACEITE_JA_REGISTRADO": (409, "Conflito", "Esta oferta já está no lote."),
     "FORNECEDOR_EM_LEILAO": (409, "Conflito", "A empresa já tem um leilão aberto deste produto."),
-    "IDEMPOTENCIA_CONFLITO": (409, "Conflito", "A chave de idempotência já foi usada com outro corpo."),
     "VALIDACAO_INVALIDA": (422, "Entrada inválida", "Os dados da requisição são inválidos."),
     "OFERTA_INDISPONIVEL": (422, "Entrada inválida", "A oferta não existe ou está com preço ou quantidade zerados."),
     "PRODUTO_DIFERENTE": (422, "Entrada inválida", "A oferta ou a demanda é de outro produto."),
@@ -89,7 +88,6 @@ class Metricas:
                                   ("service", "method", "path"), registry=self.registro)
         self.consumidos = Counter("mercado_eventos_consumidos_total", "Mensagens consumidas",
                                   ("topico", "resultado"), registry=self.registro)
-        self.outbox = Gauge("mercado_outbox_pendentes", "Registros pendentes na outbox", registry=self.registro)
         self.sugestoes = Gauge("mercado_sugestoes_ativas", "Sugestões de leilão ativas", registry=self.registro)
 
     def consumo(self, topico: str, resultado: str):
@@ -190,13 +188,15 @@ def filtro(request: Request, nome: str, valores: tuple[str, ...]) -> str | None:
     return valor
 
 
-def chave_idempotencia(request: Request) -> str | None:
+def idempotente(request: Request) -> bool:
+    """RN-30 (DG-73): com `Idempotency-Key`, a repetição do mesmo pedido devolve o que já foi criado. Sem tabela de
+    chaves no Banco, a chave só indica que é uma repetição; o formato continua validado."""
     chave = request.headers.get("Idempotency-Key")
     if chave is None or chave == "":
-        return None
+        return False
     if not CHAVE_HTTP.fullmatch(chave):
         _invalida()
-    return chave
+    return True
 
 
 def ler_corpo(bruto: bytes, obrigatorios: tuple[str, ...], opcionais: tuple[str, ...] = ()) -> dict:
@@ -226,13 +226,6 @@ def duracao_leilao(valor) -> int | None:
     return valor
 
 
-def idempotencia(ator: Ator, metodo: str, caminho: str, chave: str | None, corpo: dict) -> Idempotencia | None:
-    if chave is None:
-        return None
-    escopo = dumps([ator.empresa, ator.sub, metodo, caminho, chave])
-    return Idempotencia(escopo, fingerprint(corpo), 201)
-
-
 # ---------------------------------------------------------------- execução de uma rota de negócio
 
 async def executar(request: Request, rota: str, escopos: tuple[str, ...], acao, com_corpo=False) -> Response:
@@ -250,8 +243,9 @@ def _processar(request: Request, escopos, acao, corpo: bytes) -> Response:
         return acao(contexto, ator, corpo)
     except ErroMercado as erro:
         return problema(contexto, request, erro.codigo)
-    except RepositorioIndisponivel:
-        log.warning("Banco indisponível", extra={"correlationId": request.state.correlacao})
+    except DependenciaIndisponivel as exc:
+        log.warning("Dependência indisponível: %s", type(exc).__name__,
+                    extra={"correlationId": request.state.correlacao})
         return problema(contexto, request, "DEPENDENCIA_INDISPONIVEL")
     except Exception:
         log.exception("Falha inesperada", extra={"correlationId": request.state.correlacao})
@@ -313,16 +307,15 @@ def _rotas() -> APIRouter:
          "compraImediata": {"type": "boolean"}}))
     async def abrir(request: Request):
         def acao(ctx, ator, bruto):
-            chave = chave_idempotencia(request)
+            repeticao = idempotente(request)
             dados = ler_corpo(bruto, ("demandaId", "fornecimentoId", "quantidade"), ("compraImediata",))
             demanda_id, oferta_id = validar_id(dados["demandaId"]), validar_id(dados["fornecimentoId"])
             qtd = quantidade(dados["quantidade"])
             compra = dados.get("compraImediata", False)
             if not isinstance(compra, bool):
                 _invalida()
-            resposta = ctx.mercado.abrir_direta(
-                ator.empresa, demanda_id, oferta_id, qtd, compra, request.state.correlacao,
-                idempotencia(ator, "POST", f"{PREFIXO}/negociacoes", chave, dados))
+            resposta = ctx.mercado.abrir_direta(ator.empresa, demanda_id, oferta_id, qtd, compra,
+                                                request.state.correlacao, repeticao)
             return json_response(resposta, 201,
                                  {"Location": f"{PREFIXO}/negociacoes/{resposta['negociacaoId']}"})
         return await executar(request, "/api/v1/mercado/negociacoes", COMPRADOR, acao, com_corpo=True)
@@ -360,13 +353,12 @@ def _rotas() -> APIRouter:
     async def aceitar(request: Request, sugestaoId: str):
         def acao(ctx, ator, bruto):
             sugestao = validar_uuid(sugestaoId)
-            chave = chave_idempotencia(request)
+            repeticao = idempotente(request)
             dados = ler_corpo(bruto, ("fornecimentoId", "quantidade"), ("duracaoLeilaoHoras",))
             oferta_id, qtd = validar_id(dados["fornecimentoId"]), quantidade(dados["quantidade"])
             duracao = duracao_leilao(dados["duracaoLeilaoHoras"]) if "duracaoLeilaoHoras" in dados else None
-            caminho = f"{PREFIXO}/sugestoes-leilao/{sugestao}/aceites"
             resposta = ctx.mercado.aceitar(ator.empresa, sugestao, oferta_id, qtd, request.state.correlacao,
-                                           idempotencia(ator, "POST", caminho, chave, dados), duracao)
+                                           repeticao, duracao)
             return json_response(resposta, 201)
         return await executar(request, "/api/v1/mercado/sugestoes-leilao/{sugestaoId}/aceites", FORNECEDOR,
                               acao, com_corpo=True)
@@ -432,14 +424,8 @@ def configurar_http(app: FastAPI, contexto: ContextoHttp):
         return problema(contexto, request, "DEPENDENCIA_INDISPONIVEL")
 
     def atualizar_medidores():
-        pendentes = getattr(contexto.event_bus, "pendentes", None)
         try:
-            contexto.metricas.outbox.set(pendentes() if callable(pendentes) else 0)
-        except Exception:
-            log.warning("Não foi possível medir a outbox")
-        try:
-            with contexto.repositorio.transacao():
-                contexto.metricas.sugestoes.set(len(contexto.repositorio.listar_sugestoes_ativas()))
+            contexto.metricas.sugestoes.set(contexto.mercado.contar_sugestoes_ativas())
         except Exception:
             log.warning("Não foi possível medir as sugestões ativas")
 

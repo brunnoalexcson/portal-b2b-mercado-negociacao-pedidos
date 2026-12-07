@@ -136,7 +136,7 @@ def test_event_bus_passa_as_mesmas_opcoes_ao_produtor_e_ao_consumidor(monkeypatc
     monkeypatch.setattr(kafka, "AIOKafkaProducer", _cliente_falso(capturados))
     monkeypatch.setattr(kafka, "AIOKafkaConsumer", _cliente_falso(capturados))
     opcoes = opcoes_seguranca(_sasl_ssl(ca_crt))
-    bus = EventBusKafka(None, "rp-0:19092,rp-1:19092", "mercado-service-v1", None, seguranca=opcoes)
+    bus = EventBusKafka("rp-0:19092,rp-1:19092", "mercado-service-v1", None, seguranca=opcoes)
     bus.subscribe("demanda_criada", lambda mensagem: None)
     monkeypatch.setattr(kafka.asyncio, "sleep", _parar_no_sleep)
 
@@ -158,8 +158,47 @@ async def _parar_no_sleep(_segundos):
 def test_event_bus_sem_opcoes_mantem_o_comportamento_anterior(monkeypatch):
     capturados = []
     monkeypatch.setattr(kafka, "AIOKafkaConsumer", _cliente_falso(capturados))
-    bus = EventBusKafka(None, "broker:9092", "mercado-demo", None)
+    bus = EventBusKafka("broker:9092", "mercado-demo", None)
     bus.subscribe("demanda_criada", lambda mensagem: None)
     with pytest.raises(_Parar):
         asyncio.run(bus._consumir())
     assert not {"security_protocol", "sasl_mechanism", "ssl_context"} & set(capturados[0])
+
+
+def test_publicacao_espera_o_broker_e_a_falha_vira_broker_indisponivel():
+    """DG-73: sem outbox, `publish` envia e espera o acks=all; sem confirmação, lança `BrokerIndisponivel` (a API
+    responde 503 e a mensagem consumida volta) e marca a falha para o consumidor reentregar."""
+    import threading
+
+    from aiokafka.errors import KafkaError
+
+    from app.portas import BrokerIndisponivel, DependenciaIndisponivel
+
+    bus = EventBusKafka("broker:9092", "mercado-demo", None)
+    with pytest.raises(BrokerIndisponivel):
+        bus.publish("leilao_iniciado", "n1", {"eventId": "e1"})   # produtor ainda não iniciado
+    assert issubclass(BrokerIndisponivel, DependenciaIndisponivel) and not bus.disponivel()
+    laco = asyncio.new_event_loop()
+    thread = threading.Thread(target=laco.run_forever, daemon=True)
+    thread.start()
+    enviados = []
+
+    class Produtor:
+        async def send_and_wait(self, topico, valor, key, headers):
+            enviados.append((topico, key))
+
+    class ProdutorFalho:
+        async def send_and_wait(self, topico, valor, key, headers):
+            raise KafkaError("sem líder")
+    try:
+        bus.loop, bus.produtor = laco, Produtor()
+        bus.publish("leilao_iniciado", "n1", {"eventId": "e1"})
+        assert enviados == [("leilao_iniciado", b"n1")]
+        bus.produtor = ProdutorFalho()
+        bus._local.falha_publicacao = False
+        with pytest.raises(BrokerIndisponivel):
+            bus.publish("mercado.dlt", "n1", {"eventId": "e2"})
+        assert bus._local.falha_publicacao is True
+    finally:
+        laco.call_soon_threadsafe(laco.stop)
+        thread.join(timeout=5)

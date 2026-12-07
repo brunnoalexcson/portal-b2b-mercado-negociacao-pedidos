@@ -344,9 +344,10 @@ def validar_evento(topico: str, mensagem) -> Evento:
 
 # ---------------------------------------------------------------- eventos publicados (§7.4)
 
-def envelope(topico: str, chave: str, payload: dict, agora: datetime, correlacao: str) -> dict:
+def envelope(topico: str, chave: str, payload: dict, agora: datetime, correlacao: str,
+             event_id: str | None = None) -> dict:
     return {
-        "eventId": str(uuid4()), "eventType": topico, "eventVersion": VERSAO, "timestamp": instante(agora),
+        "eventId": event_id or str(uuid4()), "eventType": topico, "eventVersion": VERSAO, "timestamp": instante(agora),
         "source": FONTE, "correlationId": correlacao, "aggregateId": chave, "payload": payload,
     }
 
@@ -365,7 +366,7 @@ def item_evento(item: dict) -> dict:
 
 
 def evento_modo_negociacao_definido(negociacao: dict, demanda: dict | None, agora: datetime,
-                                    correlacao: str) -> dict:
+                                    correlacao: str, event_id: str | None = None) -> dict:
     demandas = []
     if demanda is not None:
         demandas.append({
@@ -383,10 +384,11 @@ def evento_modo_negociacao_definido(negociacao: dict, demanda: dict | None, agor
         "ofertas": [item_evento(item) for item in negociacao["itens"]],
         "definidaEm": instante(negociacao["definidaEm"]),
     }
-    return envelope("modo_negociacao_definido", negociacao["negociacaoId"], payload, agora, correlacao)
+    return envelope("modo_negociacao_definido", negociacao["negociacaoId"], payload, agora, correlacao, event_id)
 
 
-def evento_leilao_iniciado(negociacao: dict, percentual: Decimal, agora: datetime, correlacao: str) -> dict:
+def evento_leilao_iniciado(negociacao: dict, percentual: Decimal, agora: datetime, correlacao: str,
+                           event_id: str | None = None) -> dict:
     payload = {
         "negociacaoId": negociacao["negociacaoId"], "sugestaoId": negociacao["sugestaoId"],
         "produtoId": negociacao["produtoId"], "unidade": negociacao["unidade"],
@@ -396,7 +398,7 @@ def evento_leilao_iniciado(negociacao: dict, percentual: Decimal, agora: datetim
         "itens": [item_evento(item) for item in negociacao["itens"]],
         "iniciaEm": instante(negociacao["iniciaEm"]), "encerraEm": instante(negociacao["encerraEm"]),
     }
-    return envelope("leilao_iniciado", negociacao["negociacaoId"], payload, agora, correlacao)
+    return envelope("leilao_iniciado", negociacao["negociacaoId"], payload, agora, correlacao, event_id)
 
 
 def chave_dlt(original) -> str:

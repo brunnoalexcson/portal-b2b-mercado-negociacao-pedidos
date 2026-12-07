@@ -1,14 +1,14 @@
 # Mercado (Matching Engine) do Portal B2B
 
-Implementação da [ESP-MRC-001 v0.20](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas (ou lê produtos e ofertas do `public` do Banco, com `MERCADO_BDSD_HIBRIDO=1`), calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
+Implementação da [ESP-MRC-001 v0.21](../../docs/mercado/requisitos.md). O serviço lê produtos, ofertas e demandas do `public` do Banco, onde os donos gravam, guarda o seu estado na tabela `public.mercado` (DG-73), calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
 
 ## Estrutura
 
 - `app/dominio.py`: regras puras (aptidão, balanço, sugestão, lote, participação) e o serviço `Mercado`, que as aplica sobre as portas de `app/portas.py`.
-- `app/contratos.py`: validação dos eventos consumidos e montagem dos publicados. `app/http.py`: rotas, JWT, RFC 7807, idempotência e métricas.
+- `app/contratos.py`: validação dos eventos consumidos e montagem dos publicados. `app/http.py`: rotas, JWT, RFC 7807, repetição com `Idempotency-Key` e métricas.
 - `app/main.py`: `create_app`, `executar_prazos` e `criar_app_real`.
-- `app/adaptadores/`: PostgreSQL (psycopg 3, pool ≤ 5; `bdsd.py` lê produtos e ofertas do `public` do Banco), Kafka (outbox, publicador, consumidor, DLT e SASL_SSL opcional), JWKS e telemetria (OpenTelemetry).
-- `migracoes/versions/`: `0001_mercado.py` (schema `mercado`), `0002_duracao_leilao.py` e `0003_outbox_traceparent.py`, executadas com a role `portal_ddl`.
+- `app/adaptadores/`: PostgreSQL (psycopg 3, pool ≤ 5; lê `public.produto`, `public.fornecimento`, `public.endereco` e `public.demanda` e grava só `public.mercado`), Kafka (publicação síncrona com `acks=all`, sem outbox; consumidor, DLT e SASL_SSL opcional), JWKS e telemetria (OpenTelemetry).
+- `banco/001_mercado.sql`: a tabela `public.mercado`, o arquivo pedido na [BDSD#12](https://github.com/zzMaverick/BDSD/issues/12). `app/banco.py` (`python -m app.banco`) aplica esse arquivo fora da AWS, quando a tabela não existe.
 
 ## Docker no WSL 2 sem Docker Desktop
 
@@ -25,7 +25,7 @@ A suíte de aceitação usa dublês das portas e roda sem infraestrutura. Os tes
 wsl sh -c 'docker build --target test --build-context contratos=docs/mercado/contratos -t mercado-service:test services/mercado-service'
 ```
 
-Resultado esperado: `236 passed, 24 skipped`. Os 4 testes de `tests/test_fluxo_real.py` e os 20 de `tests/test_bdsd.py` só rodam dentro da demonstração, que tem PostgreSQL.
+Resultado esperado: `241 passed, 24 skipped`. Os 4 testes de `tests/test_fluxo_real.py` e 20 dos 22 de `tests/test_bdsd.py` só rodam dentro da demonstração, que tem PostgreSQL.
 
 ## Demonstração local
 
@@ -36,10 +36,10 @@ wsl sh -c 'docker compose -f services/mercado-service/compose.demo.yml up -d --b
 ```
 
 Resultado esperado:
-- `migrar` e `topicos` em `Exited (0)`; `db`, `broker`, `identity`, `app1`, `app2` e `gateway` em `Up`;
+- `migrar` e `topicos` em `Exited (0)`; `db`, `broker`, `identity`, `app1`, `app2` e `gateway` em `Up` (o `migrar` imprime o que preparou no banco: baseline do BDSD, `public.mercado` e permissões);
 - `/health/ready` com `200` e `{"status": "ready"}` (se ainda vier `503`, as réplicas estão terminando de subir: repita o `curl`);
 - a rota sem token com `401`, `WWW-Authenticate: Bearer` e corpo `application/problem+json`;
-- o serviço `teste` com `25 passed` (fluxo real e modelo do Banco).
+- o serviço `teste` com `26 passed` (fluxo real e modelo do Banco).
 
 Se algo falhar, os logs da migração e das réplicas:
 
@@ -57,7 +57,7 @@ wsl sh -c 'docker compose -f services/mercado-service/compose.demo.yml stop'
 wsl sh -c 'docker compose -f services/mercado-service/compose.demo.yml down -v'
 ```
 
-A demonstração sobe PostgreSQL 16, Redpanda com os 12 tópicos do §7.3 e do §7.4, as migrações 0001 a 0003, um emissor de tokens de teste (`tests/demo_identity.py`), duas réplicas e um gateway Nginx em `http://localhost:18105`. O serviço `teste` publica eventos dos parceiros no Kafka, abre uma direta e um leilão pela API, e confere os eventos publicados pela outbox, a deduplicação no banco e a DLT. Credenciais e dados são exclusivos da demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
+A demonstração sobe PostgreSQL 16, Redpanda com os 12 tópicos do §7.3 e do §7.4, o `migrar` (baseline do BDSD, `public.mercado` e as permissões da `svc_mercado`, como a Infra prepara o RDS; DG-73), um emissor de tokens de teste (`tests/demo_identity.py`), duas réplicas e um gateway Nginx em `http://localhost:18105`. O serviço `teste` grava no `public` e publica no Kafka o que os parceiros gravariam e publicariam, abre uma direta e um leilão pela API, e confere as linhas de `public.mercado`, os eventos publicados e a DLT. Um volume `pgdata` de antes da DG-73 funciona sem `down -v`: o `migrar` aplica o que falta. Credenciais e dados são exclusivos da demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
 
 ## Roteiro da apresentação
 
@@ -65,7 +65,7 @@ Antes de começar, abra o app Ubuntu e deixe-o aberto até o fim: com o WSL desl
 
 Nas réplicas da demonstração, o Uvicorn usa a fábrica `demo/app_demo.py`. Ela chama o mesmo `criar_app_real` da imagem e só declara o esquema Bearer no OpenAPI, para o botão **Authorize** aparecer. A autenticação continua sendo a do §7.1.
 
-**1. Subir a demo** (banco, Redpanda, tópicos, migração, emissor de tokens, duas réplicas, gateway e Console):
+**1. Subir a demo** (banco, Redpanda, tópicos, preparação do banco, emissor de tokens, duas réplicas, gateway e Console):
 
 ```powershell
 wsl sh -c 'docker compose -f services/mercado-service/compose.demo.yml up -d --build gateway console && sleep 15 && curl -s http://localhost:18105/health/ready'
@@ -79,7 +79,7 @@ Esperado: `{"status": "ready"}`. Se vier o erro 503, as réplicas ainda estão s
 wsl sh -c 'docker compose -f services/mercado-service/compose.demo.yml run --build --rm --no-deps popular'
 ```
 
-O script publica no Kafka 1 produto, a oferta X (8.00 × 60), a oferta Y (7.50 × 40), a demanda A (50, máximo 9.00) e a demanda B (80). O balanço fica com oferta 100 contra demanda 130 e a sugestão de leilão abre. Ao final, ele imprime os IDs, todos UUID (DG-71) com os mesmos 12 últimos dígitos, novos a cada execução,, os corpos prontos dos passos 7 e 9 e um token de 2 h para Comprador A, Comprador B, Fornecedor X e Fornecedor Y. Deixe essa saída aberta para copiar.
+O script grava no `public` (como Identity, Produtos, Fornecimento e Demanda gravam) 4 empresas com endereço, 1 produto, a oferta X (8.00 × 60, Rio Verde), a oferta Y (7.50 × 40, Jataí), a demanda A (50, máximo 9.00, Anápolis) e a demanda B (80, Goiânia), e publica no Kafka os eventos desses serviços. O balanço fica com oferta 100 contra demanda 130 e a sugestão de leilão abre. Ao final, ele imprime os IDs, todos UUID (DG-71) com os mesmos 12 últimos dígitos, novos a cada execução, os corpos prontos dos passos 7 e 9 e um token de 2 h para Comprador A, Comprador B, Fornecedor X e Fornecedor Y. Deixe essa saída aberta para copiar.
 
 **3. Authorize no `/docs`:** clique em **Authorize**, cole o token do **Comprador A** (só o token, sem a palavra `Bearer`) e confirme. Para trocar de empresa nos passos seguintes, clique em **Authorize** → **Logout** e cole o outro token.
 
@@ -91,7 +91,7 @@ O script publica no Kafka 1 produto, a oferta X (8.00 × 60), a oferta Y (7.50 �
 
 **7. Direta com compra imediata** (troque para o **Comprador A**): `POST /api/v1/mercado/negociacoes` com o corpo "Direta" impresso pelo script (demanda A, oferta Y, 10, `compraImediata` `true`). Resposta `201` com `modo` `VENDA_DIRETA`, `compraImediata` `true`, `valorReferencia` 75.00 e o cabeçalho `Location`. A demanda total cai para 120 e a sugestão continua aberta.
 
-**8. Evento no Console:** em **Topics** → `modo_negociacao_definido`, abra a mensagem mais recente. A chave é o `negociacaoId`, o `source` é `mercado-service`, e o payload traz `compraImediata` `true` e `demandas[0]` com o destino da demanda A. Mostre também que os tópicos consumidos (`produto_cadastrado`, `fornecimento_criado`, `demanda_criada`) têm as mensagens publicadas pelo script.
+**8. Evento no Console:** em **Topics** → `modo_negociacao_definido`, abra a mensagem mais recente. A chave é o `negociacaoId`, o `source` é `mercado-service`, e o payload traz `compraImediata` `true` e `demandas[0]` com o destino da demanda A (o endereço principal do Comprador A). Mostre também que os tópicos consumidos (`produto_cadastrado`, `fornecimento_criado`, `demanda_criada`) têm as mensagens publicadas pelo script.
 
 **9. Aceites fechando o lote:**
 - Com o **Fornecedor X**: `POST /api/v1/mercado/sugestoes-leilao/{sugestaoId}/aceites` com o corpo "Aceite (Fornecedor X)". Resposta `201` com `situacao` `EM_FORMACAO`, `quantidadeNoLote` 60, `janelaEncerraEm` uma hora depois e `duracaoLeilaoHoras` 48: o primeiro fornecedor escolheu um leilão de 48 h (sem o campo, vale o padrão de 24 h; DG-70).
@@ -104,22 +104,25 @@ Para repetir a apresentação, basta rodar o passo 2 de novo: cada execução cr
 
 ## Modelo do Banco (BDSD)
 
-`MERCADO_BDSD_HIBRIDO=1` liga o repositório do [DR-BD-002](https://github.com/zzMaverick/BDSD) (DG-72, [BDSD#12](https://github.com/zzMaverick/BDSD/issues/12)). Produtos e ofertas passam a ser lidos do `public`, onde Produtos e Fornecimentos gravam:
+O serviço segue o banco único do [DR-BD-002](https://github.com/zzMaverick/BDSD) (DG-73): lê as tabelas do `public` que os outros serviços gravam e guarda o seu estado numa tabela só, `public.mercado` ([BDSD#12](https://github.com/zzMaverick/BDSD/issues/12), [`banco/001_mercado.sql`](banco/001_mercado.sql)).
 
 | Dado | De onde vem |
 |---|---|
-| Nome e unidade do produto | `public.produto` (`nome`, `unidade_medida`) |
-| Fornecedor, produto, preço e disponível da oferta | `public.fornecimento`. O preço é lido com 2 casas e o disponível vale 0 quando `ativo` é falso |
-| Origem da oferta | Endereço principal da empresa fornecedora em `public.endereco`; sem ele, a origem do último evento da oferta |
-| Instantes dos eventos e data de criação da oferta | `mercado.produto` e `mercado.oferta`, que só guardam o que o `public` não tem |
+| Produto (nome e unidade) | `public.produto`; unidade fora de `KG`, `TON`, `UN`, `CX`, `L` = produto desconhecido |
+| Oferta | `public.fornecimento`: preço lido com 2 casas; disponível 0 quando `ativo` é falso |
+| Demanda | `public.demanda` (só `UNICA`; o modelo `RECORRENTE` e as ocorrências ficam fora): `data_limite` vale até 23:59:59 UTC; `status` diferente de `ATIVA` = cancelada |
+| Origem da oferta e destino da demanda | Endereço principal da empresa em `public.endereco`, como no Fornecimento; sem ele, `null` |
+| Negociações, lote em formação, saldo da demanda | `public.mercado`: uma linha por oferta em cada negociação (`VENDA_DIRETA` com a demanda; `LEILAO_DIRETO`, uma por item) e no lote em formação (`status` `FORMACAO`) |
 
-O Mercado não grava no `public`. Os eventos de produto e oferta continuam consumidos, para recalcular o balanço e manter a ordem dos eventos. Demandas, sugestões, negociações, outbox e idempotência continuam no schema `mercado` até o grupo de Banco responder onde ficam as tabelas de apoio. Com a variável ligada, o `svc_mercado` precisa de `SELECT` em `public.produto`, `public.fornecimento` e `public.endereco`, e o `/health/ready` confere isso. Sem a variável, o serviço continua com as cópias locais, como na demonstração.
+Saldo, situação da demanda, balanço e sugestão de leilão são calculados a cada operação a partir dessas tabelas, com o produto bloqueado entre as réplicas. Os eventos consumidos só avisam que algo mudou; por isso a ordem e a repetição deles não mudam o resultado, e não há `processed_events`. Sem tabela de outbox, a publicação é síncrona (`acks=all`) e acontece antes do commit: com o broker fora, a API responde 503 e nada é gravado. A `svc_mercado` precisa de `SELECT` em `public.produto`, `public.fornecimento`, `public.endereco` e `public.demanda` e de `SELECT`, `INSERT`, `UPDATE` e `DELETE` em `public.mercado`; o `/health/ready` confere isso.
 
-Os testes de `tests/test_bdsd.py` criam bancos descartáveis com o `01_estrutura.sql` e o `02_carga_perfis.sql` do Banco (cópias em `tests/bdsd/`, conferidas pelo `SHA256SUMS.txt` do BDSD) e rodam cada cenário com o banco como está e com o ajuste da [BDSD#7](https://github.com/zzMaverick/BDSD/issues/7). Precisam de `MERCADO_BDSD_ADMIN_URL`, que o serviço `teste` do `compose.demo.yml` já passa.
+O que muda para quem usa a API (detalhes na DG-73 da ESP): `situacaoDesde`, `encerradaEm` e o `desde` do contexto saem `null`; o `compraImediata` da direta só aparece na resposta da criação e no evento; o `sugestaoId` é o mesmo para o produto em todas as rodadas; com `Idempotency-Key`, a repetição devolve a direta ou o aceite já gravados, e outro corpo com a mesma chave cai em `NEGOCIACAO_JA_ABERTA` ou `ACEITE_JA_REGISTRADO` (sai `IDEMPOTENCIA_CONFLITO`).
+
+Os testes de `tests/test_bdsd.py` criam bancos descartáveis com o `01_estrutura.sql` e o `02_carga_perfis.sql` do Banco (cópias em `tests/bdsd/`, conferidas pelo `SHA256SUMS.txt` do BDSD) e o `001_mercado.sql`, com um usuário que só lê o `public` e só grava `public.mercado`, e rodam cada cenário com o banco como está e com o ajuste da [BDSD#7](https://github.com/zzMaverick/BDSD/issues/7). Precisam de `MERCADO_BDSD_ADMIN_URL`, que o serviço `teste` do `compose.demo.yml` já passa.
 
 ## Conectar ao kit
 
-O [override](compose.mercado.yml) troca o build de `app1-mercado` e `app2-mercado` por este projeto e acrescenta `mercado-migrate`; as réplicas só sobem depois da migração. Informe `MERCADO_PROJECT_DIR` (caminho absoluto desta pasta), `MERCADO_DATABASE_URL` (role `svc_mercado`) e `MERCADO_MIGRATION_DATABASE_URL` (role `portal_ddl`), com host `pg-primary` e banco `portal_b2b`. Senhas com caracteres especiais vão codificadas na URL (`!` → `%21`, `#` → `%23`). Os 12 tópicos do §7.3 e do §7.4 precisam existir no Redpanda: o `scripts/init_topics.sh` do kit cria todos desde 03/12 ([`edc553c`](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/commit/edc553c), INT-MRC-03 resolvida). Se faltar algum, `/health/ready` responde 503.
+O [override](compose.mercado.yml) troca o build de `app1-mercado` e `app2-mercado` por este projeto e acrescenta `mercado-migrate`, que cria `public.mercado` se ela ainda não existe (o `pg-primary` do kit já carrega o baseline do BDSD e as permissões das roles `svc_*`); as réplicas só sobem depois dele. Informe `MERCADO_PROJECT_DIR` (caminho absoluto desta pasta), `MERCADO_DATABASE_URL` (role `svc_mercado`) e `MERCADO_MIGRATION_DATABASE_URL` (um usuário que cria tabelas no `public`, como o `portal_admin` do kit), com host `pg-primary` e banco `portal_b2b`. Senhas com caracteres especiais vão codificadas na URL (`!` → `%21`, `#` → `%23`). Os 12 tópicos do §7.3 e do §7.4 precisam existir no Redpanda: o `scripts/init_topics.sh` do kit cria todos desde 03/12 ([`edc553c`](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/commit/edc553c), INT-MRC-03 resolvida). Se faltar algum, `/health/ready` responde 503.
 
 ## Deploy na AWS (ambiente de integração do kit)
 
@@ -132,13 +135,11 @@ Observabilidade, como no guia do kit (`docs/GUIA-OBSERVABILIDADE-GRUPOS.md`): lo
 | Variável | Sem ela |
 |---|---|
 | `JWKS_URL` | Usa `http://usuarios-service:8101/.well-known/jwks.json` (Identity na rede interna da AWS) |
-| `MIGRATION_DATABASE_URL` (role `portal_ddl`) | O container não migra. Na AWS, o DDL do schema `mercado` (migrações `0001` a `0003`) fica com o grupo de Banco de Dados ([issue #12 do BDSD](https://github.com/zzMaverick/BDSD/issues/12), que substitui a #4) |
+| `MIGRATION_DATABASE_URL` | O serviço não usa: o container não roda DDL. Na AWS, `public.mercado` vem de `migrations/001_mercado.sql` do BDSD, aplicado pela Infra ([issue #12 do BDSD](https://github.com/zzMaverick/BDSD/issues/12)) |
 | `KAFKA_GROUP_ID` | `mercado-service-v1` |
 | `KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT`, como no ambiente local, no CI e na AWS antes do cluster seguro. Com `SASL_SSL` (cluster Redpanda com TLS e SCRAM do kit, RNF-20), o produtor e o consumidor usam as variáveis abaixo |
 | `KAFKA_SASL_MECHANISM` | `SCRAM-SHA-256`. Só vale com `SASL_SSL` ou `SASL_PLAINTEXT` |
 | `KAFKA_SASL_USERNAME` e `KAFKA_SASL_PASSWORD` | Obrigatórias com `SASL_SSL` ou `SASL_PLAINTEXT`: sem elas, o container não sobe. A senha não aparece em logs nem em mensagens de erro |
 | `KAFKA_SSL_CAFILE` | Com `SSL` ou `SASL_SSL`, valida o broker pelos certificados do sistema. No kit, `/etc/portal-certs/ca.crt`, montado pelo `docker-compose.aws.yml`. Caminho ilegível ou certificado inválido impedem a subida |
 
-Quando `MIGRATION_DATABASE_URL` existe, o container roda `alembic upgrade head` antes de subir. Uma trava no banco serializa as duas réplicas.
-
-O `/health/ready` responde 503 enquanto faltar algum dos 12 tópicos no Redpanda ou o schema `mercado` com a migração `0003` no banco. Com `MERCADO_BDSD_HIBRIDO=1`, também responde 503 sem `SELECT` em `public.produto`, `public.fornecimento` e `public.endereco`. O `demanda_cancelada`, último tópico que faltava no kit, entrou em 03/12 ([issue #9 do kit](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/9)).
+O `/health/ready` responde 503 enquanto faltar algum dos 12 tópicos no Redpanda, enquanto `public.mercado` não existir no banco (até a migração da BDSD#12 entrar no BDSD) ou sem as permissões da `svc_mercado` nas cinco tabelas. O `demanda_cancelada`, último tópico que faltava no kit, entrou em 03/12 ([issue #9 do kit](https://github.com/Printf-PedroCardoso/portal-b2b-kit-infra/issues/9)).
