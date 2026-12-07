@@ -420,16 +420,23 @@ class PostgresRepositorio:
         if self._oficial(pedido_id):
             self._executar("UPDATE public.pedido SET status = %s WHERE id = %s", (pedido["status"], pedido_id))
             if pedido["destino"] is not None:
-                # TODO(BDSD): public.pedido só tem endereco_destino_id e o comprador informa cidade/UF.
-                # Provisório: liga ao endereço do comprador com a mesma cidade e UF, se existir; senão fica NULL
-                # e o destino informado fica no snapshot do audit_log.
+                # public.pedido só guarda o id do endereço: reaproveita o do comprador com a mesma cidade e UF ou grava
+                # um (BDSD #10 e issue #55). A cidade é cortada em 100 (VARCHAR); a completa fica no audit_log.
+                destino = (pedido["destino"]["cidade"][:100], pedido["destino"]["uf"])
+                self._executar("""
+                    INSERT INTO public.endereco (empresa_id, tipo, cidade, estado)
+                    SELECT p.comprador_id, 'ENTREGA', %s, %s FROM public.pedido p
+                    WHERE p.id = %s AND p.endereco_destino_id IS NULL AND NOT EXISTS (
+                        SELECT 1 FROM public.endereco e
+                        WHERE e.empresa_id = p.comprador_id AND lower(e.cidade) = lower(%s) AND e.estado = %s)
+                """, (*destino, pedido_id, *destino))
                 self._executar("""
                     UPDATE public.pedido SET endereco_destino_id = COALESCE(endereco_destino_id, (
                         SELECT id FROM public.endereco
                         WHERE empresa_id = public.pedido.comprador_id AND lower(cidade) = lower(%s) AND estado = %s
                         ORDER BY principal DESC NULLS LAST, id LIMIT 1))
                     WHERE id = %s
-                """, (pedido["destino"]["cidade"], pedido["destino"]["uf"], pedido_id))
+                """, (*destino, pedido_id))
         elif pedido["compradorId"] is not None:
             # Venda: o pedido sai do temporário para public.pedido com o mesmo id e leva o histórico.
             self._executar("""

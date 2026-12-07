@@ -165,6 +165,21 @@ def test_venda_sai_do_temporario_para_public_pedido_com_historico_e_frete(ambien
     assert [c["versao"] for c in amb.atualizados(1)] == [2, 3, 4, 5, 6]
 
 
+def test_destino_sem_endereco_cadastrado_e_gravado_no_public(ambiente):
+    admin, abrir = ambiente
+    amb = abrir().R()
+    amb.fechar()
+    cidade = "Goiânia " + "a" * 150  # a API aceita 255; public.endereco.cidade, 100
+    assert amb.put_destino("COMP", 1, {"cidade": cidade, "uf": "GO"}).status_code == 200
+    assert amb.put_destino("COMP", 2, {"cidade": cidade, "uf": "GO"}).status_code == 200
+    destinos = consultar(admin, """SELECT e.id, e.empresa_id, e.tipo, e.cidade, e.estado FROM public.pedido p
+                                   JOIN public.endereco e ON e.id = p.endereco_destino_id""")
+    assert len(destinos) == 2 and destinos[0] == destinos[1]  # o segundo pedido reaproveita o endereço
+    assert (destinos[0]["empresa_id"], destinos[0]["tipo"], destinos[0]["cidade"], destinos[0]["estado"]) == (
+        UUID(COMP), "ENTREGA", cidade[:100], "GO")
+    assert amb.get(f"/api/v1/pedidos/{amb.p[1]}", "COMP").json()["destino"]["cidade"] == cidade
+
+
 def test_recusa_de_reserva_apaga_o_temporario_e_mantem_a_consulta(ambiente):
     admin, abrir = ambiente
     amb = abrir().T()

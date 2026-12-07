@@ -169,9 +169,7 @@ Cancelamento antes da venda apaga a linha de `pedido_temporario`; a consulta con
 
 O peso unitário vem de `produtos.produto_detalhe` (migration 012); sem linha lá, do último `produto_cadastrado`/`produto_atualizado`; sem nenhum dos dois, produtos em `UN`, `CX` e `L` ficam em `PESO_AUSENTE`.
 
-Provisório, aguardando o grupo de Banco:
-
-- **Destino.** `public.pedido` só tem `endereco_destino_id` e o comprador informa cidade e UF. O serviço liga ao endereço do comprador com a mesma cidade e UF, se existir; senão deixa nulo. A cidade e a UF informadas ficam no `audit_log`.
+**Destino.** `public.pedido` só tem `endereco_destino_id` e o comprador informa cidade e UF. O serviço reaproveita o endereço do comprador com a mesma cidade e UF ou grava um em `public.endereco`, do tipo `ENTREGA`. Lá a cidade tem até 100 caracteres; a completa fica no `audit_log`.
 
 Os testes de integração (`tests/test_postgres_integracao.py`) montam um banco descartável com os arquivos de `migracoes/bdsd` para cada teste.
 
