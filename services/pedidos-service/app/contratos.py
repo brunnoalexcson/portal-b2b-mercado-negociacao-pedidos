@@ -92,6 +92,14 @@ def numero(dados, campo, casas, maximo, minimo=Decimal(0), exclusivo=True, opcio
     return decimal
 
 
+def inteira(dados, campo):
+    """Quantidade do pedido: public.pedido.quantidade e pedido_temporario.quantidade são INT no BDSD."""
+    valor = numero(dados, campo, 2, MAX_QUANTIDADE)
+    if valor != valor.to_integral_value() or valor > 2_147_483_647:
+        raise Invalido(f"{campo}: quantidade inteira esperada")
+    return valor
+
+
 def inteiro(dados, campo, minimo=1):
     valor = _obrigatorio(dados, campo, False)
     if isinstance(valor, bool) or not isinstance(valor, int) or valor < minimo or valor > 2_147_483_647:
@@ -144,10 +152,10 @@ def local(dados, campo):
 # ---------------------------------------------------------------- eventos consumidos
 
 def _solicitacao(p):
-    s = {"negociacaoId": texto(p, "negociacaoId"), "tipo": enum(p, "tipo", ("LEILAO", "VENDA_DIRETA")),
-         "fornecimentoId": texto(p, "fornecimentoId"), "fornecedorId": texto(p, "fornecedorId"),
-         "produtoId": texto(p, "produtoId"),
-         "quantidade": numero(p, "quantidade", 2, MAX_QUANTIDADE),
+    s = {"negociacaoId": uuid_texto(p, "negociacaoId"), "tipo": enum(p, "tipo", ("LEILAO", "VENDA_DIRETA")),
+         "fornecimentoId": uuid_texto(p, "fornecimentoId"), "fornecedorId": uuid_texto(p, "fornecedorId"),
+         "produtoId": uuid_texto(p, "produtoId"),
+         "quantidade": inteira(p, "quantidade"),
          "precoUnitario": numero(p, "precoUnitario", 2, MAX_DINHEIRO, exclusivo=False)}
     if (s["quantidade"] * s["precoUnitario"]).quantize(CENTAVO, ROUND_HALF_UP) > MAX_DINHEIRO:
         raise Invalido("valorTotal: acima do máximo (RN-04)")
@@ -157,7 +165,7 @@ def _solicitacao(p):
 def _alocacao(a):
     if not isinstance(a, dict):
         raise Invalido("alocacoes: objeto esperado")
-    return {"fornecimentoId": texto(a, "fornecimentoId"), "fornecedorId": texto(a, "fornecedorId"),
+    return {"fornecimentoId": uuid_texto(a, "fornecimentoId"), "fornecedorId": uuid_texto(a, "fornecedorId"),
             "pedidoId": uuid_texto(a, "pedidoId"),
             "quantidade": numero(a, "quantidade", 2, MAX_QUANTIDADE),
             "valorUnitario": numero(a, "valorUnitario", 2, MAX_DINHEIRO, exclusivo=False),
@@ -170,7 +178,7 @@ def _fechamento(p):
     if not isinstance(alocacoes, list):
         raise Invalido("alocacoes: lista esperada")
     if status == "ENCERRADO":
-        comprador = texto(p, "compradorId")
+        comprador = uuid_texto(p, "compradorId")
         if not alocacoes:
             raise Invalido("alocacoes: vazia em ENCERRADO")
     else:
@@ -178,20 +186,20 @@ def _fechamento(p):
         if p.get("compradorId") is not None or alocacoes:
             raise Invalido("compradorId/alocacoes: preenchidos sem venda")
     # demandaId é aceito e ignorado (§7.3).
-    return {"negociacaoId": texto(p, "negociacaoId"), "tipo": enum(p, "tipo", ("LEILAO", "VENDA_DIRETA")),
-            "status": status, "compradorId": comprador, "produtoId": texto(p, "produtoId"),
+    return {"negociacaoId": uuid_texto(p, "negociacaoId"), "tipo": enum(p, "tipo", ("LEILAO", "VENDA_DIRETA")),
+            "status": status, "compradorId": comprador, "produtoId": uuid_texto(p, "produtoId"),
             "alocacoes": [_alocacao(a) for a in alocacoes]}
 
 
 def _produto(p):
-    return {"produtoId": texto(p, "produtoId"), "nome": texto(p, "nome", 255),
+    return {"produtoId": uuid_texto(p, "produtoId"), "nome": texto(p, "nome", 255),
             "unidade": enum(p, "unidade", UNIDADES), "tipoTransporte": enum(p, "tipoTransporte", TRANSPORTES),
             "pesoUnitarioKg": numero(p, "pesoUnitarioKg", 3, MAX_PESO_UNITARIO, opcional=True)}
 
 
 def _oferta(p):
-    return {"fornecimentoId": texto(p, "fornecimentoId"), "fornecedorId": texto(p, "fornecedorId"),
-            "produtoId": texto(p, "produtoId"), "unidade": enum(p, "unidade", UNIDADES),
+    return {"fornecimentoId": uuid_texto(p, "fornecimentoId"), "fornecedorId": uuid_texto(p, "fornecedorId"),
+            "produtoId": uuid_texto(p, "produtoId"), "unidade": enum(p, "unidade", UNIDADES),
             "origem": local(p, "origem")}
 
 
@@ -203,8 +211,8 @@ def _estoque(p):
         raise Invalido("pedidoId: deve ser nulo nesta operação")
     else:
         pedido = None
-    return {"fornecimentoId": texto(p, "fornecimentoId"), "produtoId": texto(p, "produtoId"),
-            "fornecedorId": texto(p, "fornecedorId"), "operacao": operacao,
+    return {"fornecimentoId": uuid_texto(p, "fornecimentoId"), "produtoId": uuid_texto(p, "produtoId"),
+            "fornecedorId": uuid_texto(p, "fornecedorId"), "operacao": operacao,
             "quantidadeMovimentada": numero(p, "quantidadeMovimentada", 2, MAX_QUANTIDADE),
             "quantidadeDisponivel": numero(p, "quantidadeDisponivel", 2, MAX_QUANTIDADE, exclusivo=False),
             "quantidadeReservada": numero(p, "quantidadeReservada", 2, MAX_QUANTIDADE, exclusivo=False),
@@ -212,7 +220,7 @@ def _estoque(p):
 
 
 def _recusa(p):
-    return {"pedidoId": uuid_texto(p, "pedidoId"), "fornecimentoId": texto(p, "fornecimentoId"),
+    return {"pedidoId": uuid_texto(p, "pedidoId"), "fornecimentoId": uuid_texto(p, "fornecimentoId"),
             "quantidadeSolicitada": numero(p, "quantidadeSolicitada", 2, MAX_QUANTIDADE),
             "quantidadeDisponivel": numero(p, "quantidadeDisponivel", 2, MAX_QUANTIDADE, exclusivo=False,
                                            opcional=True),

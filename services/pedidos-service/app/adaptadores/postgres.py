@@ -1,7 +1,19 @@
-"""PedidosRepositorio real: psycopg 3, pool ≤ 5, role svc_pedidos, schema pedidos."""
-import re
+"""PedidosRepositorio real: psycopg 3, pool ≤ 5, role svc_pedidos, modelo do BDSD (baseline + migrations 001 e 008).
+
+Onde fica cada dado:
+- pedido com leilão aberto (sem comprador): pedidos.pedido_temporario. Na venda, vira public.pedido com o
+  mesmo id e a linha temporária é apagada; cancelamento também apaga a linha temporária.
+- status corrente: public.pedido.status (ou pedido_temporario.status antes da venda).
+- transições: pedidos.pedido_historico, que exige public.pedido. Antes da venda ficam no audit_log e são
+  copiadas para o histórico na venda.
+- produto, oferta e negociação: leitura de public.produto, public.fornecimento e public.endereco.
+- o que não cabe nessas tabelas (destino, frete, pendências, peso, snapshot do pedido para a API):
+  pedidos.audit_log, que só aceita INSERT. O registro mais recente de cada chave vale; as ações internas
+  começam com ESTADO_ e não se misturam com as ações de auditoria do serviço.
+"""
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import date
 from decimal import Decimal
 from functools import wraps
 from uuid import UUID
@@ -11,10 +23,10 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb, set_json_loads
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from app.contratos import ler_instante
 from app.jsonio import dumps, loads
 from app.portas import RepositorioIndisponivel
 
-VERSAO_ESQUEMA = "0002"
 INDISPONIVEL = {"57P01", "57P02", "57P03"}
 _conexao = ContextVar("pedidos_conexao", default=None)
 
@@ -23,19 +35,74 @@ PEDIDO = ("pedidoId", "negociacaoId", "fornecimentoId", "tipoNegociacao", "produ
           "produtoNome", "tipoTransporte", "pesoKg", "origem", "destino", "dataEntregaDesejada", "status",
           "reservaSituacao", "motivoCancelamento", "solicitacaoFreteVigenteId", "frete", "ocorrenciaFrete",
           "versao", "criadoEm", "atualizadoEm", "vendidoEm", "entregueEm", "correlationId")
-JSON_PEDIDO = {"origem", "destino", "frete", "ocorrenciaFrete"}
+INSTANTES_PEDIDO = ("criadoEm", "atualizadoEm", "vendidoEm", "entregueEm")
+NUMEROS_PEDIDO = ("quantidade", "precoUnitarioOferta", "valorUnitario", "valorTotal", "pesoKg")
+
+# Ações internas do audit_log (estado que não tem tabela própria no BDSD).
+ESTADO_PEDIDO = "ESTADO_PEDIDO"
+ESTADO_HISTORICO = "ESTADO_HISTORICO"
+ESTADO_PRODUTO = "ESTADO_PRODUTO"
+ESTADO_OFERTA = "ESTADO_OFERTA"
+ESTADO_NEGOCIACAO = "ESTADO_NEGOCIACAO_ENCERRADA"
+ESTADO_PENDENTE = "ESTADO_PENDENTE"
+ESTADO_PENDENTE_REMOVIDO = "ESTADO_PENDENTE_REMOVIDO"
+ESTADO_SOLICITACAO = "ESTADO_SOLICITACAO_FRETE"
+ESTADO_ENTREGA = "ESTADO_ENTREGA_PENDENTE"
+ESTADO_ENTREGA_REMOVIDA = "ESTADO_ENTREGA_REMOVIDA"
+
+_PEDIDOS = """
+    WITH estado AS (
+        SELECT DISTINCT ON (pedido_id) pedido_id, detalhe FROM pedidos.audit_log
+        WHERE acao = 'ESTADO_PEDIDO' {filtro} ORDER BY pedido_id, id DESC
+    ), atual AS (
+        SELECT e.pedido_id, e.detalhe AS estado,
+               o.status AS oficial_status, o.comprador_id::text AS oficial_comprador,
+               o.quantidade AS oficial_quantidade, o.valor_unitario AS oficial_valor_unitario,
+               o.valor_total AS oficial_valor_total,
+               t.status AS temp_status, t.reserva_situacao AS temp_reserva,
+               COALESCE(o.status, t.status, e.detalhe->>'status') AS status_atual,
+               COALESCE(o.comprador_id::text, e.detalhe->>'compradorId') AS comprador_atual
+        FROM estado e
+        LEFT JOIN public.pedido o ON o.id = e.pedido_id::uuid
+        LEFT JOIN pedidos.pedido_temporario t ON t.id = e.pedido_id::uuid
+    )
+    SELECT * FROM atual
+"""
 
 
-def coluna(campo):
-    return re.sub(r"([A-Z])", r"_\1", campo).lower()
+def _uuid(valor):
+    try:
+        return UUID(str(valor))
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 
-def _texto(valor):
-    return str(valor) if isinstance(valor, UUID) else valor
+def _instante(valor):
+    return ler_instante(valor) if isinstance(valor, str) else valor
 
 
-def _linha(linha, campos):
-    return None if linha is None else {campo: _texto(linha[coluna(campo)]) for campo in campos}
+def _decimal(valor):
+    return None if valor is None else Decimal(str(valor))
+
+
+def _pedido(linha):
+    """Snapshot do audit_log com o que as tabelas oficiais dizem por cima."""
+    if linha is None:
+        return None
+    p = {campo: linha["estado"].get(campo) for campo in PEDIDO}
+    for campo in INSTANTES_PEDIDO:
+        p[campo] = _instante(p[campo])
+    for campo in NUMEROS_PEDIDO:
+        p[campo] = _decimal(p[campo])
+    if p["dataEntregaDesejada"]:
+        p["dataEntregaDesejada"] = date.fromisoformat(p["dataEntregaDesejada"])
+    if linha["oficial_status"] is not None:
+        p.update(status=linha["oficial_status"], compradorId=linha["oficial_comprador"],
+                 quantidade=Decimal(linha["oficial_quantidade"]), valorUnitario=linha["oficial_valor_unitario"],
+                 valorTotal=linha["oficial_valor_total"])
+    elif linha["temp_status"] is not None:
+        p.update(status=linha["temp_status"], reservaSituacao=linha["temp_reserva"])
+    return p
 
 
 def falha_de_conexao(exc):
@@ -128,13 +195,42 @@ class PostgresRepositorio:
         with self._cursor() as conn:
             conn.execute(sql, parametros)
 
+    def _travar(self, chave):
+        self._executar("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (chave,))
+
     def disponivel(self):
+        """Pronto quando as migrations 001 e 008 do BDSD estão aplicadas e os grants de svc_pedidos existem."""
         try:
             with self.pool.connection(timeout=2) as conn:
-                linha = conn.execute("SELECT version_num FROM pedidos.alembic_version").fetchone()
-            return bool(linha and linha["version_num"] == VERSAO_ESQUEMA)
+                linha = conn.execute("""
+                    SELECT has_table_privilege('pedidos.pedido_temporario', 'INSERT, UPDATE, DELETE')
+                       AND has_table_privilege('pedidos.pedido_historico', 'INSERT')
+                       AND has_table_privilege('pedidos.audit_log', 'INSERT')
+                       AND has_table_privilege('pedidos.outbox', 'INSERT, UPDATE')
+                       AND has_table_privilege('pedidos.processed_events', 'INSERT')
+                       AND has_table_privilege('pedidos.idempotency_keys', 'INSERT, UPDATE')
+                       AND has_table_privilege('public.pedido', 'INSERT, UPDATE') AS pronto
+                """).fetchone()
+            return bool(linha and linha["pronto"])
         except Exception:
             return False
+
+    # ------------------------------------------------------------ estado no audit_log
+
+    def _estado(self, acao, detalhe, pedido_id=None, negociacao_id=None):
+        self._executar("""
+            INSERT INTO pedidos.audit_log (acao, instante, detalhe, pedido_id, negociacao_id)
+            VALUES (%s, now(), %s, %s, %s)
+        """, (acao, jsonb(detalhe), pedido_id, negociacao_id))
+
+    def _ultimo(self, acoes, condicao, parametros):
+        """Registro mais recente das ações dadas que atende à condição: (acao, detalhe) ou None."""
+        # shortcut: busca pelo jsonb sem índice próprio; basta no volume da disciplina, pedir índice ao Banco se crescer.
+        linha = self._um(f"""
+            SELECT acao, detalhe FROM pedidos.audit_log WHERE acao = ANY(%s) AND {condicao}
+            ORDER BY id DESC LIMIT 1
+        """, (list(acoes), *parametros))
+        return None if linha is None else (linha["acao"], linha["detalhe"])
 
     # ------------------------------------------------------------ consumo idempotente
 
@@ -148,180 +244,242 @@ class PostgresRepositorio:
         self._executar("INSERT INTO pedidos.processed_events (source, event_id, topico) VALUES (%s,%s,%s)",
                        (source, event_id, topico))
 
-    # ------------------------------------------------------------ projeções
+    # ------------------------------------------------------------ produto e oferta (public)
 
     @traduzir
     def obter_produto(self, produto_id, bloquear=False):
         if bloquear:
-            self._executar("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("produto:" + produto_id,))
-        linha = self._um("SELECT * FROM pedidos.produto WHERE produto_id=%s", (produto_id,))
-        if linha is None:
+            self._travar("produto:" + produto_id)
+        if _uuid(produto_id) is None:
             return None
-        return {"produtoId": linha["produto_id"], "nome": linha["nome"], "unidade": linha["unidade"],
-                "tipoTransporte": linha["tipo_transporte"], "pesoUnitarioKg": linha["peso_unitario_kg"],
-                "timestamp": linha["evento_em"]}
+        oficial = self._um("""SELECT nome, unidade_medida, tipo_transporte_necessario FROM public.produto
+                              WHERE id = %s""", (_uuid(produto_id),))
+        if oficial is None:
+            return None
+        projetado = self._ultimo((ESTADO_PRODUTO,), "detalhe->>'produtoId' = %s", (produto_id,))
+        evento = projetado[1] if projetado else {}
+        unidade = oficial["unidade_medida"] or evento.get("unidade")
+        transporte = oficial["tipo_transporte_necessario"] or evento.get("tipoTransporte")
+        return {"produtoId": produto_id, "nome": oficial["nome"] or evento.get("nome"),
+                "unidade": unidade.upper() if unidade else None,
+                "tipoTransporte": transporte.upper() if transporte else None,
+                # TODO(BDSD): public.produto ainda não tem peso_unitario_kg. Provisório: o peso do último
+                # produto_cadastrado/produto_atualizado consumido; sem ele, UN/CX/L ficam em PESO_AUSENTE.
+                "pesoUnitarioKg": _decimal(evento.get("pesoUnitarioKg")),
+                "timestamp": _instante(evento.get("timestamp"))}
 
     @traduzir
     def salvar_produto(self, produto):
-        self._executar("""
-            INSERT INTO pedidos.produto AS atual (produto_id, nome, unidade, tipo_transporte, peso_unitario_kg, evento_em)
-            VALUES (%s,%s,%s,%s,%s,%s)
-            ON CONFLICT (produto_id) DO UPDATE SET nome=EXCLUDED.nome, unidade=EXCLUDED.unidade,
-              tipo_transporte=EXCLUDED.tipo_transporte, peso_unitario_kg=EXCLUDED.peso_unitario_kg,
-              evento_em=EXCLUDED.evento_em
-            WHERE EXCLUDED.evento_em > atual.evento_em
-        """, (produto["produtoId"], produto["nome"], produto["unidade"], produto["tipoTransporte"],
-              produto["pesoUnitarioKg"], produto["timestamp"]))
+        self._estado(ESTADO_PRODUTO, produto)
 
     @traduzir
     def obter_oferta(self, fornecimento_id):
-        linha = self._um("SELECT * FROM pedidos.oferta WHERE fornecimento_id=%s", (fornecimento_id,))
+        if _uuid(fornecimento_id) is None:
+            return None
+        linha = self._um("""
+            SELECT f.fornecedor_id::text AS fornecedor_id, f.produto_id::text AS produto_id, p.unidade_medida,
+                   e.cidade, e.estado
+            FROM public.fornecimento f
+            JOIN public.produto p ON p.id = f.produto_id
+            LEFT JOIN LATERAL (
+                SELECT cidade, estado FROM public.endereco
+                WHERE empresa_id = f.fornecedor_id AND cidade IS NOT NULL AND estado IS NOT NULL
+                ORDER BY principal DESC NULLS LAST, id LIMIT 1
+            ) e ON true
+            WHERE f.id = %s
+        """, (_uuid(fornecimento_id),))
         if linha is None:
             return None
-        return {"fornecimentoId": linha["fornecimento_id"], "fornecedorId": linha["fornecedor_id"],
-                "produtoId": linha["produto_id"], "unidade": linha["unidade"], "origem": linha["origem"]}
+        projetado = self._ultimo((ESTADO_OFERTA,), "detalhe->>'fornecimentoId' = %s", (fornecimento_id,))
+        evento = projetado[1] if projetado else {}
+        # Origem: endereço do fornecedor no public; sem ele, a origem do fornecimento_criado.
+        origem = ({"cidade": linha["cidade"], "uf": linha["estado"].upper()} if linha["cidade"]
+                  else evento.get("origem"))
+        if origem is None:
+            return None
+        unidade = linha["unidade_medida"] or evento.get("unidade")
+        return {"fornecimentoId": fornecimento_id, "fornecedorId": linha["fornecedor_id"],
+                "produtoId": linha["produto_id"], "unidade": unidade.upper() if unidade else None, "origem": origem}
 
     @traduzir
     def salvar_oferta(self, oferta):
-        self._executar("""
-            INSERT INTO pedidos.oferta (fornecimento_id, fornecedor_id, produto_id, unidade, origem)
-            VALUES (%s,%s,%s,%s,%s)
-            ON CONFLICT (fornecimento_id) DO UPDATE SET fornecedor_id=EXCLUDED.fornecedor_id,
-              produto_id=EXCLUDED.produto_id, unidade=EXCLUDED.unidade, origem=EXCLUDED.origem
-        """, (oferta["fornecimentoId"], oferta["fornecedorId"], oferta["produtoId"], oferta["unidade"],
-              jsonb(oferta["origem"])))
+        self._estado(ESTADO_OFERTA, oferta)
 
     # ------------------------------------------------------------ negociação
 
     @traduzir
     def bloquear_negociacao(self, negociacao_id):
-        self._executar("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (negociacao_id,))
+        self._travar(negociacao_id)
 
     @traduzir
     def obter_negociacao_encerrada(self, negociacao_id):
-        linha = self._um("SELECT * FROM pedidos.negociacao_encerrada WHERE negociacao_id=%s", (negociacao_id,))
-        if linha is None:
+        achado = self._ultimo((ESTADO_NEGOCIACAO,), "negociacao_id = %s", (negociacao_id,))
+        if achado is None:
             return None
-        return {"negociacaoId": linha["negociacao_id"], "status": linha["status"],
-                "compradorId": linha["comprador_id"], "alocacoes": linha["alocacoes"],
-                "recebidoEm": linha["recebido_em"]}
+        return {**achado[1], "recebidoEm": _instante(achado[1]["recebidoEm"])}
 
     @traduzir
     def salvar_negociacao_encerrada(self, registro):
-        self._executar("""
-            INSERT INTO pedidos.negociacao_encerrada (negociacao_id, status, comprador_id, alocacoes, recebido_em)
-            VALUES (%s,%s,%s,%s,%s)
-        """, (registro["negociacaoId"], registro["status"], registro["compradorId"], jsonb(registro["alocacoes"]),
-              registro["recebidoEm"]))
+        self._estado(ESTADO_NEGOCIACAO, registro, negociacao_id=registro["negociacaoId"])
 
     # ------------------------------------------------------------ pendências
 
     @staticmethod
-    def _pendente(linha):
-        if linha is None:
-            return None
+    def _pendente(detalhe):
         # O JSON devolve 5 (inteiro) para uma quantidade 5.00; as regras de valor e peso precisam de Decimal.
-        payload = {**linha["payload"], **{c: Decimal(str(linha["payload"][c])) for c in ("quantidade", "precoUnitario")}}
-        return {"negociacaoId": linha["negociacao_id"], "fornecimentoId": linha["fornecimento_id"],
-                "payload": payload, "eventId": str(linha["event_id"]),
-                "correlationId": linha["correlation_id"], "causa": linha["causa"], "recebidoEm": linha["recebido_em"]}
+        payload = {**detalhe["payload"],
+                   **{c: _decimal(detalhe["payload"][c]) for c in ("quantidade", "precoUnitario")}}
+        return {**detalhe, "payload": payload, "recebidoEm": _instante(detalhe["recebidoEm"])}
 
     @traduzir
     def obter_pendente(self, negociacao_id, fornecimento_id):
-        return self._pendente(self._um("""
-            SELECT * FROM pedidos.solicitacao_pendente WHERE negociacao_id=%s AND fornecimento_id=%s
-        """, (negociacao_id, fornecimento_id)))
+        achado = self._ultimo((ESTADO_PENDENTE, ESTADO_PENDENTE_REMOVIDO),
+                              "negociacao_id = %s AND detalhe->>'fornecimentoId' = %s",
+                              (negociacao_id, fornecimento_id))
+        return self._pendente(achado[1]) if achado and achado[0] == ESTADO_PENDENTE else None
 
     @traduzir
     def salvar_pendente(self, pendente):
-        self._executar("""
-            INSERT INTO pedidos.solicitacao_pendente
-              (negociacao_id, fornecimento_id, produto_id, payload, event_id, correlation_id, causa, recebido_em)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT (negociacao_id, fornecimento_id) DO UPDATE SET causa=EXCLUDED.causa
-        """, (pendente["negociacaoId"], pendente["fornecimentoId"], pendente["payload"]["produtoId"],
-              jsonb(pendente["payload"]), pendente["eventId"], pendente["correlationId"], pendente["causa"],
-              pendente["recebidoEm"]))
+        self._estado(ESTADO_PENDENTE, pendente, negociacao_id=pendente["negociacaoId"])
 
     @traduzir
     def remover_pendente(self, negociacao_id, fornecimento_id):
-        self._executar("DELETE FROM pedidos.solicitacao_pendente WHERE negociacao_id=%s AND fornecimento_id=%s",
-                       (negociacao_id, fornecimento_id))
+        self._estado(ESTADO_PENDENTE_REMOVIDO, {"negociacaoId": negociacao_id, "fornecimentoId": fornecimento_id},
+                     negociacao_id=negociacao_id)
 
     @traduzir
     def listar_pendentes(self, limite, produto_id=None, fornecimento_id=None, apos=None):
         momento, negociacao, fornecimento = apos if apos else (None, None, None)
-        return [self._pendente(linha) for linha in self._todos("""
-            SELECT * FROM pedidos.solicitacao_pendente
-            WHERE (%(p)s::text IS NULL OR produto_id=%(p)s) AND (%(f)s::text IS NULL OR fornecimento_id=%(f)s)
+        return [self._pendente(linha["detalhe"]) for linha in self._todos("""
+            WITH ultimo AS (
+                SELECT DISTINCT ON (negociacao_id, detalhe->>'fornecimentoId') acao, detalhe
+                FROM pedidos.audit_log WHERE acao IN ('ESTADO_PENDENTE', 'ESTADO_PENDENTE_REMOVIDO')
+                ORDER BY negociacao_id, detalhe->>'fornecimentoId', id DESC
+            ), pendente AS (
+                SELECT detalhe, (detalhe->>'recebidoEm')::timestamptz AS recebido_em,
+                       detalhe->>'negociacaoId' AS negociacao_id, detalhe->>'fornecimentoId' AS fornecimento_id
+                FROM ultimo WHERE acao = 'ESTADO_PENDENTE'
+            )
+            SELECT detalhe FROM pendente
+            WHERE (%(p)s::text IS NULL OR detalhe#>>'{payload,produtoId}' = %(p)s)
+              AND (%(f)s::text IS NULL OR fornecimento_id = %(f)s)
               AND (%(a)s::timestamptz IS NULL OR (recebido_em, negociacao_id, fornecimento_id) >
                    (%(a)s::timestamptz, %(n)s::text, %(o)s::text))
             ORDER BY recebido_em, negociacao_id, fornecimento_id LIMIT %(l)s
-        """, {"p": produto_id, "f": fornecimento_id, "l": limite,
-              "a": momento, "n": negociacao, "o": fornecimento})]
+        """, {"p": produto_id, "f": fornecimento_id, "l": limite, "a": momento, "n": negociacao,
+              "o": fornecimento})]
 
     # ------------------------------------------------------------ pedidos
 
+    def _pedidos(self, filtro, onde="", parametros=None, sufixo=""):
+        return self._todos(_PEDIDOS.format(filtro=filtro) + onde + sufixo, parametros or {})
+
+    def _oficial(self, pedido_id):
+        return self._um("SELECT 1 FROM public.pedido WHERE id = %s", (pedido_id,)) is not None
+
     @traduzir
     def obter_pedido(self, pedido_id, bloquear=False):
-        sql = "SELECT * FROM pedidos.pedido WHERE pedido_id=%s" + (" FOR UPDATE" if bloquear else "")
-        return _linha(self._um(sql, (pedido_id,)), PEDIDO)
+        if _uuid(pedido_id) is None:
+            return None
+        if bloquear:
+            self._travar("pedido:" + pedido_id)
+        linhas = self._pedidos("AND pedido_id = %(id)s", parametros={"id": pedido_id})
+        return _pedido(linhas[0]) if linhas else None
 
     @traduzir
     def obter_pedido_da_oferta(self, negociacao_id, fornecimento_id):
-        return _linha(self._um("SELECT * FROM pedidos.pedido WHERE negociacao_id=%s AND fornecimento_id=%s",
-                               (negociacao_id, fornecimento_id)), PEDIDO)
+        linhas = self._pedidos("AND negociacao_id = %(n)s", " WHERE estado->>'fornecimentoId' = %(f)s",
+                               {"n": negociacao_id, "f": fornecimento_id})
+        return _pedido(linhas[0]) if linhas else None
 
     @traduzir
     def listar_pedidos_da_negociacao(self, negociacao_id):
-        return [_linha(linha, PEDIDO) for linha in self._todos(
-            "SELECT * FROM pedidos.pedido WHERE negociacao_id=%s ORDER BY pedido_id", (negociacao_id,))]
+        return [_pedido(linha) for linha in self._pedidos("AND negociacao_id = %(n)s",
+                                                         parametros={"n": negociacao_id}, sufixo=" ORDER BY pedido_id")]
 
-    @staticmethod
-    def _valores(pedido):
-        return [jsonb(pedido[c]) if c in JSON_PEDIDO else pedido[c] for c in PEDIDO]
+    def _gravar_estado_pedido(self, pedido):
+        self._estado(ESTADO_PEDIDO, pedido, pedido["pedidoId"], pedido["negociacaoId"])
 
     @traduzir
     def inserir_pedido(self, pedido):
-        colunas = ", ".join(coluna(c) for c in PEDIDO)
-        self._executar(f"INSERT INTO pedidos.pedido ({colunas}) VALUES ({', '.join(['%s'] * len(PEDIDO))})",
-                       self._valores(pedido))
+        self._executar("""
+            INSERT INTO pedidos.pedido_temporario (id, negociacao_id, fornecimento_id, quantidade, status,
+              reserva_situacao, correlation_id, criado_em, atualizado_em)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        """, (pedido["pedidoId"], pedido["negociacaoId"], pedido["fornecimentoId"], int(pedido["quantidade"]),
+              pedido["status"], pedido["reservaSituacao"], pedido["correlationId"], pedido["criadoEm"],
+              pedido["atualizadoEm"]))
+        self._gravar_estado_pedido(pedido)
 
     @traduzir
     def atualizar_pedido(self, pedido):
-        valores = self._valores(pedido)
-        atribuicoes = ", ".join(f"{coluna(c)}=%s" for c in PEDIDO[1:])
-        self._executar(f"UPDATE pedidos.pedido SET {atribuicoes} WHERE pedido_id=%s", valores[1:] + valores[:1])
+        pedido_id = pedido["pedidoId"]
+        if self._oficial(pedido_id):
+            self._executar("UPDATE public.pedido SET status = %s WHERE id = %s", (pedido["status"], pedido_id))
+            if pedido["destino"] is not None:
+                # TODO(BDSD): public.pedido só tem endereco_destino_id e o comprador informa cidade/UF.
+                # Provisório: liga ao endereço do comprador com a mesma cidade e UF, se existir; senão fica NULL
+                # e o destino informado fica no snapshot do audit_log.
+                self._executar("""
+                    UPDATE public.pedido SET endereco_destino_id = COALESCE(endereco_destino_id, (
+                        SELECT id FROM public.endereco
+                        WHERE empresa_id = public.pedido.comprador_id AND lower(cidade) = lower(%s) AND estado = %s
+                        ORDER BY principal DESC NULLS LAST, id LIMIT 1))
+                    WHERE id = %s
+                """, (pedido["destino"]["cidade"], pedido["destino"]["uf"], pedido_id))
+        elif pedido["compradorId"] is not None:
+            # Venda: o pedido sai do temporário para public.pedido com o mesmo id e leva o histórico.
+            self._executar("""
+                INSERT INTO public.pedido (id, negociacao_id, comprador_id, fornecedor_id, produto_id, quantidade,
+                  valor_unitario, valor_total, status, data_criacao)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            """, (pedido_id, pedido["negociacaoId"], pedido["compradorId"], pedido["fornecedorId"],
+                  pedido["produtoId"], int(pedido["quantidade"]), pedido["valorUnitario"], pedido["valorTotal"],
+                  pedido["status"], pedido["criadoEm"]))
+            self._executar("""
+                INSERT INTO pedidos.pedido_historico (pedido_id, versao, status_anterior, status, reserva_situacao,
+                  origem, motivo, event_id, usuario, correlation_id, ocorrido_em)
+                SELECT pedido_id::uuid, (detalhe->>'versao')::int, detalhe->>'statusAnterior', detalhe->>'status',
+                       detalhe->>'reservaSituacao', detalhe->>'origem', detalhe->>'motivo',
+                       (detalhe->>'eventId')::uuid, detalhe->>'usuario', detalhe->>'correlationId',
+                       (detalhe->>'ocorridoEm')::timestamptz
+                FROM pedidos.audit_log WHERE acao = 'ESTADO_HISTORICO' AND pedido_id = %s ORDER BY id
+            """, (pedido_id,))
+            self._executar("DELETE FROM pedidos.pedido_temporario WHERE id = %s", (pedido_id,))
+        elif pedido["status"] == "CANCELADO":
+            self._executar("DELETE FROM pedidos.pedido_temporario WHERE id = %s", (pedido_id,))
+        else:
+            self._executar("""UPDATE pedidos.pedido_temporario SET status = %s, reserva_situacao = %s,
+                              atualizado_em = %s WHERE id = %s""",
+                           (pedido["status"], pedido["reservaSituacao"], pedido["atualizadoEm"], pedido_id))
+        self._gravar_estado_pedido(pedido)
 
     @traduzir
     def listar_pedidos(self, empresa, escopo, status, negociacao_id, offset, limite):
-        filtros, parametros = [], []
+        filtros, parametros = [], {"empresa": empresa, "status": status, "n": negociacao_id,
+                                   "o": offset, "l": limite}
         if escopo == "BUYER":
-            filtros.append("comprador_id=%s")
-            parametros.append(empresa)
+            filtros.append("comprador_atual = %(empresa)s")
         elif escopo == "SUPPLIER":
-            filtros.append("fornecedor_id=%s")
-            parametros.append(empresa)
+            filtros.append("estado->>'fornecedorId' = %(empresa)s")
         elif escopo is not None:
-            filtros.append("(comprador_id=%s OR fornecedor_id=%s)")
-            parametros += [empresa, empresa]
+            filtros.append("(comprador_atual = %(empresa)s OR estado->>'fornecedorId' = %(empresa)s)")
         if status:
-            filtros.append("status=%s")
-            parametros.append(status)
-        if negociacao_id:
-            filtros.append("negociacao_id=%s")
-            parametros.append(negociacao_id)
+            filtros.append("status_atual = %(status)s")
         onde = " WHERE " + " AND ".join(filtros) if filtros else ""
-        total = self._um(f"SELECT count(*) AS n FROM pedidos.pedido{onde}", parametros)["n"]
-        linhas = self._todos(f"""SELECT * FROM pedidos.pedido{onde}
-                                 ORDER BY criado_em DESC, pedido_id DESC OFFSET %s LIMIT %s""",
-                             parametros + [offset, limite])
-        return [_linha(linha, PEDIDO) for linha in linhas], total
+        consulta = _PEDIDOS.format(filtro="AND negociacao_id = %(n)s" if negociacao_id else "") + onde
+        total = self._um(f"SELECT count(*) AS n FROM ({consulta}) filtrado", parametros)["n"]
+        linhas = self._todos(consulta + " ORDER BY estado->>'criadoEm' DESC, pedido_id DESC OFFSET %(o)s LIMIT %(l)s",
+                             parametros)
+        return [_pedido(linha) for linha in linhas], total
 
     # ------------------------------------------------------------ histórico e auditoria
 
     @traduzir
     def registrar_historico(self, item):
+        if not self._oficial(item["pedidoId"]):
+            self._estado(ESTADO_HISTORICO, item, item["pedidoId"])
+            return
         self._executar("""
             INSERT INTO pedidos.pedido_historico (pedido_id, versao, status_anterior, status, reserva_situacao,
               origem, motivo, event_id, usuario, correlation_id, ocorrido_em)
@@ -332,13 +490,21 @@ class PostgresRepositorio:
 
     @traduzir
     def listar_historico(self, pedido_id, offset, limite):
-        total = self._um("SELECT count(*) AS n FROM pedidos.pedido_historico WHERE pedido_id=%s",
-                         (pedido_id,))["n"]
-        linhas = self._todos("""SELECT * FROM pedidos.pedido_historico WHERE pedido_id=%s
-                                ORDER BY versao OFFSET %s LIMIT %s""", (pedido_id, offset, limite))
-        campos = ("pedidoId", "versao", "statusAnterior", "status", "reservaSituacao", "origem", "motivo",
-                  "eventId", "usuario", "correlationId", "ocorridoEm")
-        return [_linha(linha, campos) for linha in linhas], total
+        if _uuid(pedido_id) is None:
+            return [], 0
+        if self._oficial(pedido_id):
+            itens = [dict(linha) for linha in self._todos("""
+                SELECT pedido_id::text AS "pedidoId", versao, status_anterior AS "statusAnterior", status,
+                       reserva_situacao AS "reservaSituacao", origem, motivo, event_id::text AS "eventId", usuario,
+                       correlation_id AS "correlationId", ocorrido_em AS "ocorridoEm"
+                FROM pedidos.pedido_historico WHERE pedido_id = %s ORDER BY versao
+            """, (pedido_id,))]
+        else:
+            linhas = self._todos("""SELECT detalhe FROM pedidos.audit_log
+                                    WHERE acao = 'ESTADO_HISTORICO' AND pedido_id = %s""", (pedido_id,))
+            itens = sorted(({**linha["detalhe"], "ocorridoEm": _instante(linha["detalhe"]["ocorridoEm"])}
+                            for linha in linhas), key=lambda h: h["versao"])
+        return itens[offset:offset + limite], len(itens)
 
     @traduzir
     def registrar_auditoria(self, registro):
@@ -350,58 +516,46 @@ class PostgresRepositorio:
               registro.get("negociacaoId"), registro.get("usuario"), registro.get("empresa"),
               registro.get("eventId"), registro.get("correlationId")))
 
-    # ------------------------------------------------------------ frete
+    # ------------------------------------------------------------ frete (Logística não usa public.solicitacao_frete)
 
     @traduzir
     def obter_solicitacao(self, solicitacao_frete_id):
-        linha = self._um("SELECT * FROM pedidos.solicitacao_frete WHERE solicitacao_frete_id=%s",
-                         (solicitacao_frete_id,))
-        if linha is None:
-            return None
-        return {"solicitacaoFreteId": linha["solicitacao_frete_id"], "pedidoId": str(linha["pedido_id"]),
-                "situacao": linha["situacao"], "indisponivel": linha["indisponivel"],
-                "motivoIndisponivel": linha["motivo_indisponivel"], "anteriorId": linha["anterior_id"],
-                "selecoes": linha["selecoes"]}
+        achado = self._ultimo((ESTADO_SOLICITACAO,), "detalhe->>'solicitacaoFreteId' = %s", (solicitacao_frete_id,))
+        return achado[1] if achado else None
 
     @traduzir
     def salvar_solicitacao(self, s):
-        self._executar("""
-            INSERT INTO pedidos.solicitacao_frete (solicitacao_frete_id, pedido_id, situacao, indisponivel,
-              motivo_indisponivel, anterior_id, selecoes)
-            VALUES (%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT (solicitacao_frete_id) DO UPDATE SET situacao=EXCLUDED.situacao,
-              indisponivel=EXCLUDED.indisponivel, motivo_indisponivel=EXCLUDED.motivo_indisponivel,
-              selecoes=EXCLUDED.selecoes
-        """, (s["solicitacaoFreteId"], s["pedidoId"], s["situacao"], s["indisponivel"], s["motivoIndisponivel"],
-              s.get("anteriorId"), jsonb(s["selecoes"])))
+        self._estado(ESTADO_SOLICITACAO, s, s["pedidoId"])
 
     @traduzir
     def salvar_entrega_pendente(self, e):
-        self._executar("""
-            INSERT INTO pedidos.entrega_pendente (pedido_id, entrega_id, transportadora_id, entregue_em, event_id,
-              correlation_id, recebido_em)
-            VALUES (%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT (pedido_id, entrega_id) DO UPDATE SET transportadora_id=EXCLUDED.transportadora_id,
-              entregue_em=EXCLUDED.entregue_em, event_id=EXCLUDED.event_id, correlation_id=EXCLUDED.correlation_id
-        """, (e["pedidoId"], e["entregaId"], e["transportadoraId"], e["entregueEm"], e["eventId"],
-              e["correlationId"], e["recebidoEm"]))
+        self._estado(ESTADO_ENTREGA, e, e["pedidoId"])
 
     @traduzir
     def listar_entregas_pendentes(self, pedido_id, limite, apos=None):
         momento, pedido, entrega = apos if apos else (None, None, None)
-        campos = ("pedidoId", "entregaId", "transportadoraId", "entregueEm", "eventId", "correlationId",
-                  "recebidoEm")
-        return [_linha(linha, campos) for linha in self._todos("""
-            SELECT * FROM pedidos.entrega_pendente WHERE (%(p)s::uuid IS NULL OR pedido_id=%(p)s)
-              AND (%(a)s::timestamptz IS NULL OR (recebido_em, pedido_id, entrega_id) >
-                   (%(a)s::timestamptz, %(i)s::uuid, %(e)s::text))
+        linhas = self._todos("""
+            WITH ultimo AS (
+                SELECT DISTINCT ON (pedido_id, detalhe->>'entregaId') acao, detalhe
+                FROM pedidos.audit_log WHERE acao IN ('ESTADO_ENTREGA_PENDENTE', 'ESTADO_ENTREGA_REMOVIDA')
+                  AND (%(p)s::text IS NULL OR pedido_id = %(p)s)
+                ORDER BY pedido_id, detalhe->>'entregaId', id DESC
+            ), entrega AS (
+                SELECT detalhe, (detalhe->>'recebidoEm')::timestamptz AS recebido_em,
+                       detalhe->>'pedidoId' AS pedido_id, detalhe->>'entregaId' AS entrega_id
+                FROM ultimo WHERE acao = 'ESTADO_ENTREGA_PENDENTE'
+            )
+            SELECT detalhe FROM entrega
+            WHERE %(a)s::timestamptz IS NULL OR (recebido_em, pedido_id, entrega_id) >
+                  (%(a)s::timestamptz, %(i)s::text, %(e)s::text)
             ORDER BY recebido_em, pedido_id, entrega_id LIMIT %(l)s
-        """, {"p": pedido_id, "l": limite, "a": momento, "i": pedido, "e": entrega})]
+        """, {"p": pedido_id, "l": limite, "a": momento, "i": pedido, "e": entrega})
+        return [{**linha["detalhe"], "entregueEm": _instante(linha["detalhe"]["entregueEm"]),
+                 "recebidoEm": _instante(linha["detalhe"]["recebidoEm"])} for linha in linhas]
 
     @traduzir
     def remover_entrega_pendente(self, pedido_id, entrega_id):
-        self._executar("DELETE FROM pedidos.entrega_pendente WHERE pedido_id=%s AND entrega_id=%s",
-                       (pedido_id, entrega_id))
+        self._estado(ESTADO_ENTREGA_REMOVIDA, {"pedidoId": pedido_id, "entregaId": entrega_id}, pedido_id)
 
     # ------------------------------------------------------------ idempotência HTTP
 

@@ -189,9 +189,10 @@ class Servico:
                         return
                     self.clock.sleep(tentativa)
             self.metricas.eventos.labels(topico, resultado).inc()
-            if resultado == "aplicado" and topico in ("produto_cadastrado", "produto_atualizado"):
+            # No BDSD o produto e a oferta chegam ao public antes do evento: todo evento novo reavalia.
+            if resultado != "duplicado" and topico in ("produto_cadastrado", "produto_atualizado"):
                 self._reavaliar_pendentes(produto_id=evento["payload"]["produtoId"])
-            elif resultado == "aplicado" and topico == "fornecimento_criado":
+            elif resultado != "duplicado" and topico == "fornecimento_criado":
                 self._reavaliar_pendentes(fornecimento_id=evento["payload"]["fornecimentoId"])
 
         return tratar
@@ -213,7 +214,7 @@ class Servico:
     def _aplicar_produto_cadastrado(self, ctx, p):
         atual = self.repo.obter_produto(p["produtoId"], bloquear=True)
         novo = {**p, "timestamp": ctx.timestamp}
-        if atual is None or ctx.timestamp > atual["timestamp"]:
+        if atual is None or atual["timestamp"] is None or ctx.timestamp > atual["timestamp"]:
             self.repo.salvar_produto(novo)
             ctx.resultado = "aplicado"
         elif ctx.timestamp == atual["timestamp"] and any(

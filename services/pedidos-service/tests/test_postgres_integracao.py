@@ -1,131 +1,277 @@
-"""Regressões de migração e concorrência com PostgreSQL real da demo."""
+"""Repositório Postgres sobre o modelo do BDSD (baseline + migrations 001 e 008), com PostgreSQL real da demo."""
 import os
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
 from threading import Event
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from alembic import command
-from alembic.config import Config
+from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
 
+from app.adaptadores.kafka import KafkaEventBus
 from app.adaptadores.postgres import PostgresRepositorio
-from tests.test_aceitacao import Ambiente
+from app.main import create_app
+from tests.dubles import Chaves, Relogio
+from tests.test_aceitacao import CHAVE, COMP, F1E, F2E, F3E, N, OFERTAS, OUTRA, PROD, Ambiente
 
 pytestmark = pytest.mark.skipif(os.getenv("PEDIDOS_DEMO") != "1", reason="Requer PostgreSQL da demo")
 
+BDSD = Path(__file__).resolve().parent.parent / "migracoes" / "bdsd"
+CATEGORIA = "36000000-0000-4000-8000-000000000001"
+
+
+def instalar_bdsd(url_admin, migrations=True):
+    """Mesma ordem de demo/bdsd.sh: baseline, grants do kit e migrations."""
+    arquivos = sorted(BDSD.glob("*.sql")) + (sorted((BDSD / "migrations").glob("*.sql")) if migrations else [])
+    with psycopg.connect(url_admin, autocommit=True) as conn:
+        for arquivo in arquivos:
+            conn.execute(arquivo.read_text(encoding="utf-8-sig"))
+
+
+def cadastrar_public(url_admin):
+    """O que Usuários, Mercado e Negociação gravam no public antes dos eventos que o Pedidos consome."""
+    with psycopg.connect(url_admin) as conn, conn.cursor() as cur:
+        cur.executemany("INSERT INTO public.empresa (id, razao_social, cnpj, email, senha_hash) VALUES (%s,%s,%s,%s,'x')",
+                        [(e, f"Empresa {i}", f"9999999900{i:04d}", f"e{i}@bdsd.test")
+                         for i, e in enumerate((COMP, OUTRA, F1E, F2E, F3E))])
+        cur.executemany("INSERT INTO public.endereco (empresa_id, cidade, estado, principal) VALUES (%s,%s,'GO',true)",
+                        [(COMP, "Anápolis")] + [(emp, cidade) for _, emp, cidade, _, _ in OFERTAS.values()])
+        cur.execute("INSERT INTO public.categoria_produto (id, nome) VALUES (%s, 'Grãos')", (CATEGORIA,))
+        cur.execute("""INSERT INTO public.produto (id, categoria_id, nome, unidade_medida, tipo_transporte_necessario)
+                       VALUES (%s, %s, 'Milho em grão', 'TON', 'GRANEL')""", (PROD, CATEGORIA))
+        cur.execute("INSERT INTO public.processo_negociacao (id, produto_id, modo) VALUES (%s, %s, 'LEILAO')", (N, PROD))
+        cur.executemany("""INSERT INTO public.fornecimento (id, negociacao_id, fornecedor_id, produto_id, preco_unitario,
+                             quantidade_disponivel) VALUES (%s,%s,%s,%s,%s,100)""",
+                        [(forn, N, emp, PROD, preco) for forn, emp, _, _, preco in OFERTAS.values()])
+
 
 @pytest.fixture
-def banco_isolado(monkeypatch):
+def banco_isolado():
     admin_url = os.environ["TEST_DATABASE_ADMIN_URL"]
-    nome = "pedidos_regressao_" + uuid4().hex
+    nome = "pedidos_teste_" + uuid4().hex
     with psycopg.connect(admin_url, autocommit=True) as admin:
-        admin.execute(sql.SQL("CREATE DATABASE {} OWNER portal_ddl").format(sql.Identifier(nome)))
-    url_ddl = make_conninfo(os.environ["MIGRATION_DATABASE_URL"], dbname=nome)
-    url_app = make_conninfo(os.environ["DATABASE_URL"], dbname=nome)
-    with psycopg.connect(url_ddl) as conn:
-        conn.execute("CREATE SCHEMA pedidos AUTHORIZATION portal_ddl")
-        conn.execute("GRANT USAGE ON SCHEMA pedidos TO svc_pedidos")
-    # SQLAlchemy/Alembic precisam da URL, enquanto psycopg também aceita conninfo.
-    from sqlalchemy.engine import make_url
-    ddl_original = make_url(os.environ["MIGRATION_DATABASE_URL"])
-    monkeypatch.setenv("MIGRATION_DATABASE_URL", ddl_original.set(database=nome).render_as_string(hide_password=False))
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nome)))
     try:
-        yield url_ddl, url_app
+        yield make_conninfo(admin_url, dbname=nome), make_conninfo(os.environ["DATABASE_URL"], dbname=nome)
     finally:
         with psycopg.connect(admin_url, autocommit=True) as admin:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(nome)))
 
 
-def migrar(revisao="head"):
-    command.upgrade(Config("alembic.ini"), revisao)
+@pytest.fixture
+def banco(banco_isolado):
+    admin, _ = banco_isolado
+    instalar_bdsd(admin)
+    cadastrar_public(admin)
+    return banco_isolado
 
 
-def test_migracao_incremental_preserva_produtos_e_exige_revisao_atual(banco_isolado):
-    ddl, app = banco_isolado
-    migrar("0001")
-    with psycopg.connect(ddl) as conn:
-        conn.execute("INSERT INTO pedidos.produto VALUES ('preservado','Milho','TON','GRANEL',NULL,now())")
-    repo = PostgresRepositorio(app)
+class OutboxSemKafka(KafkaEventBus):
+    """Executa a publicação transacional real sem iniciar o loop de Kafka."""
+
+    def de(self, topico):
+        with self.repo.pool.connection() as conn:
+            linhas = conn.execute(
+                "SELECT chave, envelope FROM pedidos.outbox WHERE topico = %s ORDER BY criado_em, versao",
+                (topico,),
+            ).fetchall()
+        return [(linha["chave"], linha["envelope"]) for linha in linhas]
+
+
+class AmbientePostgres(Ambiente):
+    def __init__(self, repo):
+        self.repo = repo
+        self.relogio = Relogio()
+        self.bus = OutboxSemKafka(repo, "unused", "testes-postgres")
+        self.chaves = Chaves({"k1": CHAVE.public_key()})
+        self.app = create_app(self.bus, self.relogio, repo, self.chaves)
+        self.cliente = TestClient(self.app)
+        self.p = {}
+
+    def pedido(self, i):
+        return self.repo.obter_pedido(self.p[i])
+
+
+@pytest.fixture
+def ambiente(banco):
+    admin, url_app = banco
+    repositorios = []
+
+    def abrir():
+        repo = PostgresRepositorio(url_app)
+        repo.abrir()
+        repositorios.append(repo)
+        return AmbientePostgres(repo)
+
+    try:
+        yield admin, abrir
+    finally:
+        for repo in repositorios:
+            repo.fechar()
+
+
+def consultar(url_admin, consulta, parametros=()):
+    with psycopg.connect(url_admin, row_factory=dict_row) as conn:
+        return conn.execute(consulta, parametros).fetchall()
+
+
+def test_venda_sai_do_temporario_para_public_pedido_com_historico_e_frete(ambiente):
+    admin, abrir = ambiente
+    amb = abrir().R()
+    temporarios = consultar(admin, "SELECT id::text, quantidade, reserva_situacao FROM pedidos.pedido_temporario")
+    assert {t["id"] for t in temporarios} == {amb.p[1], amb.p[2], amb.p[3]}
+    assert {t["reserva_situacao"] for t in temporarios} == {"CONFIRMADA"}
+    assert consultar(admin, "SELECT id FROM public.pedido") == []
+
+    amb.fechar()
+    assert consultar(admin, "SELECT id FROM pedidos.pedido_temporario") == []
+    vendidos = {str(v["id"]): v for v in consultar(admin, "SELECT * FROM public.pedido")}
+    assert set(vendidos) == {amb.p[1], amb.p[2]}
+    venda = vendidos[amb.p[1]]
+    assert (venda["negociacao_id"], venda["comprador_id"], venda["fornecedor_id"], venda["produto_id"],
+            venda["quantidade"], venda["valor_unitario"], venda["valor_total"], venda["status"]) == (
+        UUID(N), UUID(COMP), UUID(F1E), UUID(PROD), 5, Decimal("130.0000"), Decimal("650.0000"), "VENDA_CONCLUIDA")
+    cancelado = amb.pedido(3)
+    assert (cancelado["status"], cancelado["motivoCancelamento"]) == ("CANCELADO", "FORA_DO_LOTE")
+    assert [(h["versao"], h["status"], h["reserva_situacao"]) for h in consultar(
+        admin, "SELECT * FROM pedidos.pedido_historico WHERE pedido_id = %s ORDER BY versao", (amb.p[1],))] == [
+        (1, "CRIADO", "PENDENTE"), (2, "CRIADO", "CONFIRMADA"), (3, "VENDA_CONCLUIDA", "CONFIRMADA")]
+
+    assert amb.put_destino("COMP", chave="pg-destino").status_code == 200
+    destino = consultar(admin, """SELECT p.status, e.cidade FROM public.pedido p
+                                  JOIN public.endereco e ON e.id = p.endereco_destino_id WHERE p.id = %s""",
+                        (amb.p[1],))
+    assert destino == [{"status": "AGUARDANDO_FRETE", "cidade": "Anápolis"}]
+    amb.solicitacao_frete()
+    amb.selecionar()
+    amb.entregar()
+    assert consultar(admin, "SELECT status FROM public.pedido WHERE id = %s", (amb.p[1],)) == [{"status": "ENTREGUE"}]
+
+    detalhe = amb.get(f"/api/v1/pedidos/{amb.p[1]}", "COMP").json()
+    assert detalhe["origem"] == {"cidade": "Rio Verde", "uf": "GO"} and detalhe["destino"]["cidade"] == "Anápolis"
+    assert detalhe["frete"]["entregaId"] == "ent-go-31" and detalhe["versao"] == 6
+    historico = amb.get(f"/api/v1/pedidos/{amb.p[1]}/historico", "COMP").json()
+    assert [h["status"] for h in historico["items"]] == [
+        "CRIADO", "CRIADO", "VENDA_CONCLUIDA", "AGUARDANDO_FRETE", "FRETE_SELECIONADO", "ENTREGUE"]
+    assert amb.get("/api/v1/pedidos", "COMP").json()["total"] == 2
+    assert amb.get("/api/v1/pedidos", "ADMIN").json()["total"] == 3
+    assert amb.get(f"/api/v1/pedidos/{amb.p[3]}", "COMP").status_code == 404
+    assert [c["versao"] for c in amb.atualizados(1)] == [2, 3, 4, 5, 6]
+
+
+def test_recusa_de_reserva_apaga_o_temporario_e_mantem_a_consulta(ambiente):
+    admin, abrir = ambiente
+    amb = abrir().T()
+    amb.recusar(1)
+    assert {t["id"] for t in consultar(admin, "SELECT id::text FROM pedidos.pedido_temporario")} == {amb.p[2], amb.p[3]}
+    r = amb.get(f"/api/v1/pedidos/{amb.p[1]}", "F1").json()
+    assert (r["status"], r["reservaSituacao"], r["motivoCancelamento"]) == (
+        "CANCELADO", "RECUSADA", "ESTOQUE_INSUFICIENTE")
+    assert [h["status"] for h in amb.get(f"/api/v1/pedidos/{amb.p[1]}/historico", "F1").json()["items"]] == [
+        "CRIADO", "CANCELADO"]
+    eventos = len(amb.atualizados(1))
+    amb.recusar(1)
+    amb.solicitar(1)
+    assert len(amb.atualizados(1)) == eventos and len(amb.bus.de("pedido_criado")) == 3
+
+
+def test_solicitacao_espera_a_oferta_chegar_ao_public(ambiente):
+    admin, abrir = ambiente
+    forn, emp, _, _, preco = OFERTAS[1]
+    with psycopg.connect(admin) as conn:
+        conn.execute("DELETE FROM public.fornecimento WHERE id = %s", (forn,))
+    amb = abrir()
+    amb.produto()
+    amb.solicitar(1)
+    assert amb.bus.de("pedido_criado") == [] and amb.repo.listar_pendentes(10)[0]["causa"] == "OFERTA_AUSENTE"
+    with psycopg.connect(admin) as conn:
+        conn.execute("""INSERT INTO public.fornecimento (id, negociacao_id, fornecedor_id, produto_id, preco_unitario,
+                          quantidade_disponivel) VALUES (%s, %s, %s, %s, %s, 100)""", (forn, N, emp, PROD, preco))
+    amb.oferta(1)
+    assert len(amb.bus.de("pedido_criado")) == 1 and amb.repo.listar_pendentes(10) == []
+    assert consultar(admin, "SELECT fornecimento_id::text FROM pedidos.pedido_temporario") == [{"fornecimento_id": forn}]
+
+
+def test_prontidao_exige_as_migrations_do_bdsd(banco_isolado):
+    admin, url_app = banco_isolado
+    repo = PostgresRepositorio(url_app)
     repo.abrir()
     try:
+        instalar_bdsd(admin, migrations=False)
         assert repo.disponivel() is False
-        migrar()
+        for arquivo in sorted((BDSD / "migrations").glob("*.sql")):
+            with psycopg.connect(admin, autocommit=True) as conn:
+                conn.execute(arquivo.read_text(encoding="utf-8-sig"))
         assert repo.disponivel() is True
-        assert repo.obter_produto("preservado")["nome"] == "Milho"
-        with psycopg.connect(ddl) as conn:
-            assert conn.execute("SELECT version_num FROM pedidos.alembic_version").fetchone()[0] == "0002"
+        with psycopg.connect(admin) as conn:
+            conn.execute("REVOKE INSERT ON pedidos.pedido_historico FROM svc_pedidos")
+        assert repo.disponivel() is False
     finally:
         repo.fechar()
 
 
-def test_schema_legado_e_recusado_sem_apagar_dados(banco_isolado):
-    ddl, app = banco_isolado
-    with psycopg.connect(ddl) as conn:
-        conn.execute("CREATE TABLE pedidos.alembic_version (version_num varchar(32) PRIMARY KEY)")
-        conn.execute("INSERT INTO pedidos.alembic_version VALUES ('0001')")
-        conn.execute("GRANT SELECT ON pedidos.alembic_version TO svc_pedidos")
-        conn.execute("CREATE TABLE pedidos.pedido (id uuid PRIMARY KEY, registro text)")
-        conn.execute("INSERT INTO pedidos.pedido VALUES (%s,'manter-historico')", (uuid4(),))
-    with pytest.raises(RuntimeError, match="Schema.*incompat"):
-        migrar()
-    with psycopg.connect(ddl) as conn:
-        assert conn.execute("SELECT registro FROM pedidos.pedido").fetchone()[0] == "manter-historico"
-        assert conn.execute("SELECT version_num FROM pedidos.alembic_version").fetchone()[0] == "0001"
+def test_svc_pedidos_nao_altera_historico_nem_auditoria(ambiente):
+    _, abrir = ambiente
+    amb = abrir().V()
+    with amb.repo.pool.connection() as conn:
+        for comando in ("UPDATE pedidos.pedido_historico SET motivo = 'x'", "DELETE FROM pedidos.audit_log"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(comando)
+            conn.rollback()
 
 
-def test_upsert_nao_regride_produto_nem_sobrescreve_empate(banco_isolado):
-    _, app = banco_isolado
-    migrar()
-    repo = PostgresRepositorio(app)
-    repo.abrir()
-    momento = datetime(2026, 11, 28, tzinfo=timezone.utc)
-    produto = {"produtoId": "p", "nome": "atual", "unidade": "TON", "tipoTransporte": "GRANEL",
-               "pesoUnitarioKg": None, "timestamp": momento}
-    try:
-        repo.salvar_produto(produto)
-        repo.salvar_produto({**produto, "nome": "antigo", "timestamp": momento - timedelta(seconds=1)})
-        repo.salvar_produto({**produto, "nome": "conflitante"})
-        assert repo.obter_produto("p")["nome"] == "atual"
-    finally:
-        repo.fechar()
+def test_falha_na_outbox_desfaz_a_venda(ambiente):
+    admin, abrir = ambiente
+    amb = abrir().R()
+    with psycopg.connect(admin) as conn:
+        conn.execute("""ALTER TABLE pedidos.outbox ADD CONSTRAINT teste_impede_venda
+                        CHECK (envelope #>> '{payload,status}' IS DISTINCT FROM 'VENDA_CONCLUIDA')""")
+    evento = amb.fechar()
+    assert amb.pedido(1)["status"] == "CRIADO" and consultar(admin, "SELECT id FROM public.pedido") == []
+    assert len(consultar(admin, "SELECT id FROM pedidos.pedido_temporario")) == 3
+    with psycopg.connect(admin) as conn:
+        conn.execute("ALTER TABLE pedidos.outbox DROP CONSTRAINT teste_impede_venda")
+    amb.bus.handlers["negociacao_fechada"](evento)
+    assert amb.pedido(1)["status"] == "VENDA_CONCLUIDA"
+    assert consultar(admin, "SELECT status FROM public.pedido WHERE id = %s", (amb.p[1],)) == [
+        {"status": "VENDA_CONCLUIDA"}]
 
 
-def test_leitura_para_aplicar_produto_serializa_duas_transacoes(banco_isolado):
-    _, app = banco_isolado
-    migrar()
-    repo = PostgresRepositorio(app)
+def test_leitura_para_aplicar_produto_serializa_duas_transacoes(banco):
+    _, url_app = banco
+    repo = PostgresRepositorio(url_app)
     repo.abrir()
     iniciou = Event()
 
     def concorrente():
         with repo.transacao():
             iniciou.set()
-            return repo.obter_produto("novo", bloquear=True)
+            return repo.obter_produto(PROD, bloquear=True)
 
     try:
         with ThreadPoolExecutor(max_workers=1) as executor:
             with repo.transacao():
-                assert repo.obter_produto("novo", bloquear=True) is None
+                assert repo.obter_produto(PROD, bloquear=True)["timestamp"] is None
                 futura = executor.submit(concorrente)
                 assert iniciou.wait(timeout=3)
                 with pytest.raises(FutureTimeout):
                     futura.result(timeout=0.2)
-                repo.salvar_produto({"produtoId": "novo", "nome": "Milho", "unidade": "TON",
-                                     "tipoTransporte": "GRANEL", "pesoUnitarioKg": None,
-                                     "timestamp": datetime.now(timezone.utc)})
-            assert futura.result(timeout=3)["nome"] == "Milho"
+                repo.salvar_produto({"produtoId": PROD, "nome": "Milho", "unidade": "TON", "tipoTransporte": "GRANEL",
+                                     "pesoUnitarioKg": None, "timestamp": datetime(2026, 11, 28, tzinfo=timezone.utc)})
+            assert futura.result(timeout=3)["timestamp"] == datetime(2026, 11, 28, tzinfo=timezone.utc)
     finally:
         repo.fechar()
 
 
-def test_cursores_postgres_percorrem_pendencias_e_entregas_com_empates(banco_isolado):
-    _, app = banco_isolado
-    migrar()
-    repo = PostgresRepositorio(app)
+def test_cursores_percorrem_pendencias_e_entregas_com_empates(banco):
+    _, url_app = banco
+    repo = PostgresRepositorio(url_app)
     repo.abrir()
     ambiente = Ambiente()
     ambiente.B()
@@ -148,10 +294,15 @@ def test_cursores_postgres_percorrem_pendencias_e_entregas_com_empates(banco_iso
         with repo.transacao():
             for item in pendentes:
                 repo.remover_pendente(item["negociacaoId"], item["fornecimentoId"])
-        assert [p["negociacaoId"] for p in repo.listar_pendentes(100, apos=cursor)] == [f"n-{i:03d}" for i in range(100, 105)]
+        assert [p["negociacaoId"] for p in repo.listar_pendentes(100, apos=cursor)] == [
+            f"n-{i:03d}" for i in range(100, 105)]
+        assert [p["negociacaoId"] for p in repo.listar_pendentes(100)] == [f"n-{i:03d}" for i in range(100, 105)]
         entregas = repo.listar_entregas_pendentes(None, 100)
         ultima = entregas[-1]
         cursor = (ultima["recebidoEm"], ultima["pedidoId"], ultima["entregaId"])
-        assert [e["entregaId"] for e in repo.listar_entregas_pendentes(None, 100, apos=cursor)] == [f"e-{i:03d}" for i in range(100, 105)]
+        assert [e["entregaId"] for e in repo.listar_entregas_pendentes(None, 100, apos=cursor)] == [
+            f"e-{i:03d}" for i in range(100, 105)]
+        repo.remover_entrega_pendente(pedido["pedidoId"], "e-000")
+        assert len(repo.listar_entregas_pendentes(pedido["pedidoId"], 200)) == 104
     finally:
         repo.fechar()

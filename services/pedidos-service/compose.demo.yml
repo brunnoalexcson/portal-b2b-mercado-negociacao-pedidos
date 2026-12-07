@@ -10,8 +10,8 @@ x-app: &app
     OTEL_SERVICE_NAME: pedidos-service
     ENVIRONMENT: local
   depends_on:
-    migrar:
-      condition: service_completed_successfully
+    db:
+      condition: service_healthy
     topicos:
       condition: service_completed_successfully
     identity:
@@ -19,14 +19,18 @@ x-app: &app
 
 services:
   db:
-    image: postgres:16-alpine
+    # Mesma versão do RDS. Banco montado pelo baseline e migrations do BDSD (migracoes/bdsd), só na primeira subida.
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: portal_b2b
       POSTGRES_USER: demo_admin
       POSTGRES_PASSWORD: pedidos_demo_admin
     volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./demo/init.sql:/docker-entrypoint-initdb.d/01-pedidos.sql:ro
+      - pgdata-bdsd:/var/lib/postgresql/data
+      - ./demo/init.sql:/docker-entrypoint-initdb.d/00-roles.sql:ro
+      - ./demo/bdsd.sh:/docker-entrypoint-initdb.d/10-bdsd.sh:ro
+      - ./demo/dados.sql:/docker-entrypoint-initdb.d/20-dados.sql:ro
+      - ./migracoes/bdsd:/bdsd:ro
     ports:
       - "127.0.0.1:${PEDIDOS_DB_PORT:-15433}:5432"
     healthcheck:
@@ -78,15 +82,6 @@ services:
       broker:
         condition: service_healthy
 
-  migrar:
-    build: .
-    command: ["python", "-m", "alembic", "upgrade", "head"]
-    environment:
-      MIGRATION_DATABASE_URL: postgresql://portal_ddl:pedidos_demo_ddl@db:5432/portal_b2b
-    depends_on:
-      db:
-        condition: service_healthy
-
   identity:
     build:
       context: .
@@ -123,6 +118,8 @@ services:
     environment:
       PEDIDOS_IDENTITY_URL: http://identity:8000
       KAFKA_BOOTSTRAP_SERVERS: broker:9092
+      # Faz o papel de Negociação/Mercado: grava a negociação e as ofertas no public antes dos eventos.
+      DATABASE_URL: postgresql://svc_pedidos:pedidos_demo_app@db:5432/portal_b2b
     command: ["python", "-m", "tests.demo_eventos"]
     depends_on:
       - gateway
@@ -136,9 +133,8 @@ services:
       PEDIDOS_DEMO: "1"
       LOG_LEVEL: INFO
       PEDIDOS_API_URL: http://gateway:8080
-      # Somente testes: bancos descartáveis para migração e concorrência.
+      # Somente testes: bancos descartáveis montados com migracoes/bdsd.
       TEST_DATABASE_ADMIN_URL: postgresql://demo_admin:pedidos_demo_admin@db:5432/portal_b2b
-      MIGRATION_DATABASE_URL: postgresql://portal_ddl:pedidos_demo_ddl@db:5432/portal_b2b
       PEDIDOS_IDENTITY_URL: http://identity:8000
       DATABASE_URL: postgresql://svc_pedidos:pedidos_demo_app@db:5432/portal_b2b
       KAFKA_BOOTSTRAP_SERVERS: broker:9092
@@ -148,5 +144,5 @@ services:
       - gateway
 
 volumes:
-  pgdata:
+  pgdata-bdsd:
   rpdata:

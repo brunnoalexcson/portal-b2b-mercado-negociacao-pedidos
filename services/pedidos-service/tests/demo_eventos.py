@@ -3,6 +3,8 @@
 Uso, com a stack no ar:  docker compose -f compose.demo.yml run --rm semear
 Publica produto, três ofertas, os pedidos temporários de uma negociação nova, as reservas e o fechamento
 (P1 e P2 vendidos ao comprador COMP, P3 fora do lote). Imprime os IDs e um token de comprador para testar a API.
+Antes dos eventos, faz o papel de Negociação/Mercado no BDSD: grava a negociação e as ofertas no public
+(empresas, endereços e produto vêm de demo/dados.sql).
 """
 import asyncio
 import os
@@ -10,6 +12,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import httpx
+import psycopg
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 
 from app.jsonio import dumps, loads
@@ -69,25 +72,38 @@ async def abrir_kafka():
     return produtor, observador
 
 
+def registrar_no_public(negociacao, ofertas):
+    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+        conn.execute("INSERT INTO public.processo_negociacao (id, produto_id, modo) VALUES (%s, %s, 'LEILAO')",
+                     (negociacao, PROD))
+        for forn, emp, _, qtd, preco in ofertas:
+            conn.execute("""INSERT INTO public.fornecimento (id, negociacao_id, fornecedor_id, produto_id,
+                              preco_unitario, quantidade_disponivel) VALUES (%s, %s, %s, %s, %s, %s)""",
+                         (forn, negociacao, emp, PROD, preco, 100))
+
+
 async def semear(produtor, observador, negociacao=None):
     """Leva uma negociação nova até VENDA_CONCLUIDA (P1, P2) e CANCELADO (P3). Devolve {i: pedidoId}."""
     negociacao = negociacao or str(uuid4())
+    # No BDSD cada fornecimento pertence a uma negociação: ids novos a cada rodada.
+    ofertas = [(str(uuid4()), emp, cidade, qtd, preco) for _, emp, cidade, qtd, preco in OFERTAS]
+    await asyncio.to_thread(registrar_no_public, negociacao, ofertas)
     await publicar(produtor, "produto_cadastrado", PROD, {"produtoId": PROD, "nome": "Milho em grão",
                                                           "unidade": "TON", "tipoTransporte": "GRANEL",
                                                           "pesoUnitarioKg": None})
-    for forn, emp, cidade, _, _ in OFERTAS:
+    for forn, emp, cidade, _, _ in ofertas:
         await publicar(produtor, "fornecimento_criado", forn, {"fornecimentoId": forn, "fornecedorId": emp,
                                                                "produtoId": PROD, "unidade": "TON",
                                                                "origem": {"cidade": cidade, "uf": "GO"}})
     pedidos = {}
-    for i, (forn, emp, _, qtd, preco) in enumerate(OFERTAS, 1):
+    for i, (forn, emp, _, qtd, preco) in enumerate(ofertas, 1):
         await publicar(produtor, "pedido_temporario_solicitado", negociacao, {
             "negociacaoId": negociacao, "tipo": "LEILAO", "fornecimentoId": forn, "fornecedorId": emp,
             "produtoId": PROD, "quantidade": qtd, "precoUnitario": preco})
         criado = await esperar(observador, "pedido_criado",
                                lambda p, f=forn: p["negociacaoId"] == negociacao and p["fornecimentoId"] == f)
         pedidos[i] = criado["payload"]["pedidoId"]
-    for i, (forn, emp, _, qtd, _) in enumerate(OFERTAS, 1):
+    for i, (forn, emp, _, qtd, _) in enumerate(ofertas, 1):
         await publicar(produtor, "estoque_atualizado", forn, {
             "fornecimentoId": forn, "produtoId": PROD, "fornecedorId": emp, "operacao": "RESERVA",
             "quantidadeMovimentada": qtd, "quantidadeDisponivel": 100, "quantidadeReservada": 0,
@@ -97,9 +113,9 @@ async def semear(produtor, observador, negociacao=None):
     await publicar(produtor, "negociacao_fechada", negociacao, {
         "negociacaoId": negociacao, "tipo": "LEILAO", "status": "ENCERRADO", "compradorId": COMP, "produtoId": PROD,
         "demandaId": None, "alocacoes": [
-            {"fornecimentoId": OFERTAS[0][0], "fornecedorId": OFERTAS[0][1], "pedidoId": pedidos[1],
+            {"fornecimentoId": ofertas[0][0], "fornecedorId": ofertas[0][1], "pedidoId": pedidos[1],
              "quantidade": 5.00, "valorUnitario": 130.00, "valorTotal": 650.00},
-            {"fornecimentoId": OFERTAS[1][0], "fornecedorId": OFERTAS[1][1], "pedidoId": pedidos[2],
+            {"fornecimentoId": ofertas[1][0], "fornecedorId": ofertas[1][1], "pedidoId": pedidos[2],
              "quantidade": 15.00, "valorUnitario": 130.00, "valorTotal": 1950.00}]})
     await esperar(observador, "pedido_atualizado",
                   lambda p: p["pedidoId"] == pedidos[3] and p["status"] == "CANCELADO")

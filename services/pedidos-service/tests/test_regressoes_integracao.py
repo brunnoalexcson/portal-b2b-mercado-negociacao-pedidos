@@ -61,17 +61,22 @@ def test_texto_invalido_vai_para_dlt_e_confirma_offset(campo, texto, versao):
     asyncio.run(executar())
 
 
+def uid(prefixo, indice):
+    """UUID ordenável pelo índice (os IDs do BDSD são UUID)."""
+    return f"{prefixo}{indice:07d}-0000-4000-8000-000000000000"
+
+
 def test_reconciliador_alcanca_pedido_apos_cem_pendencias_sem_oferta():
     ambiente = Ambiente()
     ambiente.oferta(1)
     for indice in range(100):
-        ambiente.solicitar(1, negociacaoId=f"antiga-{indice:03d}", fornecimentoId=f"ausente-{indice:03d}")
-    ambiente.solicitar(1, negociacaoId="pronta-101")
+        ambiente.solicitar(1, negociacaoId=uid("a", indice), fornecimentoId=uid("b", indice))
+    ambiente.solicitar(1, negociacaoId=uid("c", 101))
     ambiente.produto()
     assert len(ambiente.repo.pendentes) == 101
     assert reconciliar(ambiente.app) == 1
     assert len(ambiente.repo.pedidos) == 1
-    assert next(iter(ambiente.repo.pedidos.values()))["negociacaoId"] == "pronta-101"
+    assert next(iter(ambiente.repo.pedidos.values()))["negociacaoId"] == uid("c", 101)
     assert len(ambiente.repo.pendentes) == 100
     assert reconciliar(ambiente.app) == 0
 
@@ -79,7 +84,7 @@ def test_reconciliador_alcanca_pedido_apos_cem_pendencias_sem_oferta():
 def test_cursor_de_pendencias_resiste_a_remocao_do_lote_anterior():
     ambiente = Ambiente()
     for indice in range(205):
-        ambiente.solicitar(1, negociacaoId=f"n-{indice:03d}")
+        ambiente.solicitar(1, negociacaoId=uid("d", indice))
     primeiro = ambiente.repo.listar_pendentes(100)
     ultimo = primeiro[-1]
     cursor = (ultimo["recebidoEm"], ultimo["negociacaoId"], ultimo["fornecimentoId"])
@@ -87,8 +92,8 @@ def test_cursor_de_pendencias_resiste_a_remocao_do_lote_anterior():
         ambiente.repo.remover_pendente(pendente["negociacaoId"], pendente["fornecimentoId"])
     segundo = ambiente.repo.listar_pendentes(100, apos=cursor)
     assert len(segundo) == 100
-    assert segundo[0]["negociacaoId"] == "n-100"
-    assert segundo[-1]["negociacaoId"] == "n-199"
+    assert segundo[0]["negociacaoId"] == uid("d", 100)
+    assert segundo[-1]["negociacaoId"] == uid("d", 199)
 
 
 def test_dlt_limita_tamanho_contando_unicode_escapado():

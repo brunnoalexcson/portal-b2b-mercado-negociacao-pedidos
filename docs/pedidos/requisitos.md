@@ -5,7 +5,7 @@
 | Campo | Valor |
 |---|---|
 | Identificador | ESP-PED-001 |
-| Versão | 2.3 |
+| Versão | 2.4 |
 | Status | Em revisão (conteúdo aprovado pelo autor em 2026-11-19, atualizado em 2026-11-23 e com ajuste de integração UX autorizado em 2026-11-29; aguarda o gate G1 do QA) |
 | Serviço / Bounded context | `pedidos-service` (Portal B2B Distribuído): Pedidos. Porta `8107`, rotas `/api/v1/pedidos`, schema PostgreSQL `pedidos`, role `svc_pedidos` |
 | Autores (PO / Dev / QA) | PO e Dev: Daniel Junio (grupo Mercado, Negociação/Leilão e Pedidos). QA: Grupo de Teste e Qualidade (revisão no gate G1) |
@@ -110,14 +110,14 @@ Passos do fluxo: (1) o Fornecimento publica as ofertas; (2–5) Demanda, Mercado
 |---|---|
 | Linguagem / versão | Python 3.12 |
 | Framework | FastAPI com Pydantic 2 e Uvicorn |
-| Dependências permitidas | As versões fixadas em `requirements.txt`: `fastapi==0.162.5`, `starlette==1.10.0`, `uvicorn==0.54.0`, `pydantic==2.14.3`, `psycopg[binary]==3.3.9`, `psycopg-pool==3.3.3`, `alembic==1.20.1`, `SQLAlchemy==2.1.8`, `aiokafka==0.15.0`, `PyJWT[crypto]==2.15.1`, `cryptography==50.0.2`, `simplejson==3.20.2`, `prometheus-client==0.26.0`, além da biblioteca padrão. Nenhuma outra. Testes: `httpx==0.28.1`, `pytest==9.2.0` e `jsonschema[format-nongpl]==4.26.0` em `requirements-test.txt`. A restrição vale para o pacote `app/`: os módulos de `app/` fora de `app/adaptadores/` importam somente biblioteca padrão, `fastapi`, `starlette`, `pydantic`, `jwt`, `cryptography`, `simplejson`, `prometheus_client` e o próprio pacote `app`. `tests/` usa também `pytest`, `httpx` e `jsonschema`; `validacao/gerar_contratos.py` é ferramenta do QA, usa `jsonschema` e não faz parte do serviço. |
+| Dependências permitidas | As versões fixadas em `requirements.txt`: `fastapi==0.162.5`, `starlette==1.10.0`, `uvicorn==0.54.0`, `pydantic==2.14.3`, `psycopg[binary]==3.3.9`, `psycopg-pool==3.3.3`, `aiokafka==0.15.0`, `PyJWT[crypto]==2.15.1`, `cryptography==50.0.2`, `simplejson==3.20.2`, `prometheus-client==0.26.0`, além da biblioteca padrão. Nenhuma outra. Testes: `httpx==0.28.1`, `pytest==9.2.0` e `jsonschema[format-nongpl]==4.26.0` em `requirements-test.txt`. A restrição vale para o pacote `app/`: os módulos de `app/` fora de `app/adaptadores/` importam somente biblioteca padrão, `fastapi`, `starlette`, `pydantic`, `jwt`, `cryptography`, `simplejson`, `prometheus_client` e o próprio pacote `app`. `tests/` usa também `pytest`, `httpx` e `jsonschema`; `validacao/gerar_contratos.py` é ferramenta do QA, usa `jsonschema` e não faz parte do serviço. |
 | Persistência | Somente pela porta `PedidosRepositorio` (§5.1). Proibido guardar pedidos, projeções, pendências, chaves de idempotência ou eventos processados em variáveis de módulo ou da aplicação. |
 | Estrutura de arquivos | Ver árvore abaixo. `app/__init__.py`, `app/portas.py` e `app/main.py` são obrigatórios. |
 | Ponto de entrada (testes) | `app.main.create_app(event_bus: EventBus, clock: Clock, repositorio: PedidosRepositorio, chaves_publicas: ChavesPublicas, emissor: str = "identity-service", audiencia: str = "b2b-platform") -> fastapi.FastAPI` e `app.main.reconciliar(app: fastapi.FastAPI) -> int` (reavalia as solicitações pendentes e as entregas guardadas, numa transação por item, e devolve a soma de pedidos criados e de entregas aplicadas; pendências removidas não contam). |
 | Ponto de entrada (execução) | `uvicorn app.main:criar_app_real --factory --host 0.0.0.0 --port 8107`: monta os adaptadores reais a partir das variáveis de ambiente e inicia, como tarefas de fundo, o consumidor Kafka, o publicador da outbox e o reconciliador (`reconciliar` a cada 60 s). |
 | Formato de data/hora | Instante e Data (§4). |
 | Formato monetário | Valor monetário (§4). Arredondamento `ROUND_HALF_UP` só onde a regra manda (RN-03, RN-04). |
-| Configuração de infraestrutura | `DATABASE_URL` (role `svc_pedidos`), `MIGRATION_DATABASE_URL` (role `portal_ddl`; o `migracoes/env.py` força o driver `postgresql+psycopg`), `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_GROUP_ID` (`pedidos-service-v1`), `JWKS_URL` (`http://app1-usuarios:8080/.well-known/jwks.json` no Compose do kit; `https://identity.matheus-alves.dev/.well-known/jwks.json` no ambiente publicado), `JWT_ISSUER` (`identity-service`), `JWT_AUDIENCE` (`b2b-platform`), `LOG_LEVEL` (`INFO`). Todas em `.env.example`. Valores confirmados pelo Identity-Service (D-11). |
+| Configuração de infraestrutura | `DATABASE_URL` (role `svc_pedidos`; o schema vem das migrations do BDSD, sem migração no serviço), `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_GROUP_ID` (`pedidos-service-v1`), `JWKS_URL` (`http://app1-usuarios:8080/.well-known/jwks.json` no Compose do kit; `https://identity.matheus-alves.dev/.well-known/jwks.json` no ambiente publicado), `JWT_ISSUER` (`identity-service`), `JWT_AUDIENCE` (`b2b-platform`), `LOG_LEVEL` (`INFO`). Todas em `.env.example`. Valores confirmados pelo Identity-Service (D-11). |
 
 ```text
 services/pedidos-service/
@@ -133,13 +133,10 @@ services/pedidos-service/
 │       ├── postgres.py      # PedidosRepositorio real (psycopg 3, pool ≤ 5)
 │       ├── kafka.py         # EventBus real: outbox, publicador, consumidor, DLT
 │       └── jwks.py          # ChavesPublicas real (PyJWKClient, cache de 1 h)
-├── migracoes/
-│   ├── env.py
-│   └── versions/
-├── demo/                    # init.sql (roles, schema pedidos e schema vizinho) e nginx.conf
+├── migracoes/bdsd/          # cópia do baseline e das migrations 001 e 008 do BDSD, para demo e CI
+├── demo/                    # init.sql (roles e schema vizinho), bdsd.sh, dados.sql e nginx.conf
 ├── tests/
 ├── validacao/               # relatório, JUnit, validar-operacao.ps1 e gerar_contratos.py
-├── alembic.ini
 ├── requirements.txt
 ├── requirements-test.txt
 ├── .env.example
@@ -301,6 +298,8 @@ Frete: `solicitacaoFreteId`, `entregaId`, `cotacaoId`, `transportadoraId` (strin
 
 Tabelas técnicas: `pedidos.processed_events` (`source`, `event_id`, `topico`, `processado_em`; único em `source, event_id`; retenção mínima de 30 dias), `pedidos.idempotency_keys` (24 h) e `pedidos.outbox`.
 
+**Armazenamento no modelo do BDSD (v2.4).** As tabelas acima descrevem os dados; a gravação segue o BDSD (baseline DR-BD-002 e migrations `001_pedidos` e `008_pedido_temporario`, de `zzMaverick/BDSD`). O pedido sem comprador fica em `pedidos.pedido_temporario`; na venda, passa a `public.pedido` com o mesmo `pedidoId` e a linha temporária é apagada; o cancelamento antes da venda também a apaga. O status corrente é `public.pedido.status`. O `historico` é `pedidos.pedido_historico` (só `SELECT` e `INSERT`), e as versões anteriores à venda são copiadas para ele na venda. `produto` e `oferta` são lidos de `public.produto`, `public.fornecimento` e do endereço do fornecedor em `public.endereco` (origem); o evento só completa o que falta (peso unitário, origem sem endereço). `solicitacao_pendente`, `negociacao_encerrada`, `SolicitacaoFrete`, `entrega_pendente`, destino e o retrato do pedido usado pela API ficam em `pedidos.audit_log` (só `INSERT`), em ações `ESTADO_*` fora da lista fechada de auditoria; vale o registro mais recente de cada chave. Provisórios até resposta do Banco: peso unitário (não existe em `public.produto`) e destino (`public.pedido` só tem `endereco_destino_id`; o serviço liga ao endereço do comprador com a mesma cidade e UF, se houver).
+
 ### 6.2 Estados e transições
 
 | Estado atual | Evento / comando | Condição | Próximo estado |
@@ -443,7 +442,7 @@ Os payloads de exemplo de todos os tópicos estão no Anexo A. Os schemas JSON e
 | `entrega_concluida` | `logistica-service` | `pedidoId` | RF-06 | `pedidos.dlt` (RN-25) |
 | `frete_indisponivel` | `logistica-service` | `pedidoId` | RF-06 | `pedidos.dlt` (RN-25) |
 
-Validação comum (falha → inválida): mensagem não é objeto; falta algum dos oito campos do envelope; `eventId` não é UUID; `eventType` diferente do tópico; `eventVersion` diferente de `"1.0"`; `source` diferente do produtor da tabela; `correlationId` fora de 1–128 caracteres de `[A-Za-z0-9._-]`; `timestamp` não é instante com fuso; `aggregateId` diferente do campo da coluna "Chave" no `payload`; `payload` não é objeto; campo obrigatório ausente, com tipo errado ou fora do domínio; string obrigatória vazia ou só com espaços; número com mais casas que o permitido ou acima do máximo (§4). IDs externos são texto de 1 a 64 caracteres, comparados como texto exato. `pedidoId` é UUID em qualquer caixa.
+Validação comum (falha → inválida): mensagem não é objeto; falta algum dos oito campos do envelope; `eventId` não é UUID; `eventType` diferente do tópico; `eventVersion` diferente de `"1.0"`; `source` diferente do produtor da tabela; `correlationId` fora de 1–128 caracteres de `[A-Za-z0-9._-]`; `timestamp` não é instante com fuso; `aggregateId` diferente do campo da coluna "Chave" no `payload`; `payload` não é objeto; campo obrigatório ausente, com tipo errado ou fora do domínio; string obrigatória vazia ou só com espaços; número com mais casas que o permitido ou acima do máximo (§4). IDs de negociação, fornecimento, fornecedor, produto e comprador são UUID em qualquer caixa, normalizados em minúsculas, porque são chaves do BDSD (v2.4); os demais IDs externos (solicitação de frete, entrega, cotação, transportadora) são texto de 1 a 64 caracteres, comparados como texto exato. `pedidoId` é UUID em qualquer caixa. A `quantidade` de `pedido_temporario_solicitado` precisa ser inteira (`INT` no BDSD), aceita com até 2 casas iguais a zero.
 
 | Tópico | Campos usados (todos obrigatórios, salvo indicação) |
 |---|---|
@@ -1057,7 +1056,7 @@ Respostas fora do catálogo: rota inexistente (404) e método não permitido (40
 | RNF-02 | Interoperabilidade | Formato único de erro. | 100% das respostas 4xx e 5xx de negócio em `application/problem+json` com os 8 campos do §10. | CAs de erro do §8 |
 | RNF-03 | Confiabilidade — ordenação e contrato | Eventos do mesmo pedido na mesma partição e envelope do kit. | 100% das mensagens publicadas (exceto DLT) com `key == aggregateId == pedidoId`, `eventType` = tópico, `eventVersion` `"1.0"`, `source` `"pedidos-service"`, `timestamp` = relógio e `eventId` UUID distinto, com os campos do §7.4 para o status. O QA também valida as mensagens contra `docs/pedidos/contratos/<topico>.schema.json` (fora da entrada da LLM). | CA-04, CA-11, CA-15, CA-20 e `validacao/gerar_contratos.py` |
 | RNF-04 | Manutenibilidade — modularidade | Dependências permitidas e estado só nas portas. | Nenhum import fora do §5 nos módulos de domínio; duas aplicações de `create_app` com repositórios diferentes não compartilham pedidos. | Inspeção e teste automatizado |
-| RNF-05 | Segurança — isolamento de dados | Role própria e schema próprio. | O `demo/init.sql` cria o schema `vizinho` com `vizinho.registro(id int)` sem permissão para `svc_pedidos`. Com `svc_pedidos`: `SELECT` e `INSERT` em `pedidos.pedido` com sucesso, os dois em `vizinho.registro` com SQLSTATE `42501`, e zero FKs para fora de `pedidos`. | Script SQL na stack de demonstração |
+| RNF-05 | Segurança — isolamento de dados | Role própria e schema próprio. | O `demo/init.sql` cria o schema `vizinho` com `vizinho.registro(id int)` sem permissão para `svc_pedidos`. Com `svc_pedidos`: `SELECT` e `INSERT` em `pedidos.pedido_temporario` com sucesso, os dois em `vizinho.registro` com SQLSTATE `42501`, e `UPDATE`/`DELETE` em `pedidos.pedido_historico` e `pedidos.audit_log` com `42501`. As FKs para `public` são as do BDSD. | Script SQL na stack de demonstração |
 | RNF-06 | Eficiência de desempenho | Latência pelo gateway com duas réplicas. | Na stack de demonstração (sem Fornecimento real), massa publicada por eventos (projeções, solicitação, reserva e fechamento): leitura com 1.000 pedidos de 10 empresas compradoras, 200 usuários virtuais (20 por empresa, `sleep(1)` entre requisições, ciclo lista → detalhe → histórico), 30 s de aquecimento e 2 min de coleta, p95 ≤ 500 ms; escrita com 3.000 pedidos em `VENDA_CONCLUIDA`, 20 usuários virtuais (2 por empresa, 150 pedidos cada, 1 API-07 e `sleep(1)`), mesma janela, p95 ≤ 1000 ms; 5xx < 1% em cada cenário. Tokens do emissor de teste com `active_scope` `BUYER`. | k6 (`grafana/k6:0.54.0`), evidência no G2 |
 | RNF-07 | Confiabilidade — unicidade com duas réplicas | Sem pedido duplicado sob concorrência. | Com `app1` e `app2` ativas, 6 entregas da mesma solicitação (5 com o mesmo `eventId`, 1 com outro) e `reconciliar` nas duas réplicas → 1 pedido por `(negociacaoId, fornecimentoId)` e 1 `pedido_criado`. Solicitação e fechamento concorrentes da mesma negociação → nenhum pedido `CRIADO` depois do fechamento. | Teste de integração na stack de demonstração |
 | RNF-08 | Confiabilidade — publicação durável | Outbox com mesmo `eventId` e sem efeito parcial. | (a) Erro injetado na gravação da outbox depois da alteração do pedido → rollback completo e offset não confirmado. (b) Com o broker parado, API-07 grava o `pedido_atualizado` na outbox e responde 200; parada a `app1` e religado o broker, a `app2` publica com o `eventId` gravado em até 60 s após o fim do comando que religa o broker; 0 eventos perdidos. | `validacao/validar-operacao.ps1` |
@@ -1154,6 +1153,8 @@ Pré-conferência do autor antes do gate G1; o QA confirma ou desmarca cada item
 - [x] Comentários `# DECISÃO:` da última geração (se houver) analisados e incorporados como regra (a geração do primeiro fluxo, v1.1, não usou o modelo ERS-LLM).
 
 ## 15. Histórico de versões
+
+Atualização v2.4 (2026-12-06, Daniel Junio): armazenamento no modelo do BDSD (PR zzMaverick/BDSD#18), sem migração própria e sem o modo `PEDIDOS_BDSD_HIBRIDO`; ver "Armazenamento no modelo do BDSD" no §6.1. Mudanças de contrato: IDs de negociação, fornecimento, fornecedor, produto e comprador passam a UUID e a quantidade do pedido temporário a inteira (§7.3); evento fora disso vai para a `pedidos.dlt` como `EVENTO_INVALIDO`. A API REST e os eventos publicados não mudam.
 
 Atualização v2.3 (2026-11-29, Daniel Junio): inclusão aditiva de `produtoNome` na API-04 solicitada por UX nas issues #1 e #2. Nome obtido do snapshot já persistido, sem migração, mudança de eventos ou nova dependência síncrona. Contrato financeiro esclarecido: `valorTotal` não inclui frete e não determina seu pagador. Guia de integração em `docs/pedidos/integracao/ux.md`.
 

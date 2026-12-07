@@ -1,6 +1,6 @@
 # Pedidos do Portal B2B
 
-Implementação da [ESP-PED-001 v2.3](../../docs/pedidos/requisitos.md). Para cada oferta de uma negociação aberta, o serviço cria um pedido temporário, sem comprador, e acompanha a reserva no Fornecimento. No fechamento, conclui a venda dos pedidos alocados e cancela os demais. Depois, o comprador informa o destino, e os eventos da Logística levam o pedido até `ENTREGUE`.
+Implementação da [ESP-PED-001 v2.4](../../docs/pedidos/requisitos.md). Para cada oferta de uma negociação aberta, o serviço cria um pedido temporário, sem comprador, e acompanha a reserva no Fornecimento. No fechamento, conclui a venda dos pedidos alocados e cancela os demais. Depois, o comprador informa o destino, e os eventos da Logística levam o pedido até `ENTREGUE`.
 
 A API de listagem inclui `produtoNome`, preservando o nome gravado no pedido. O [guia para UX](../../docs/pedidos/integracao/ux.md) descreve o contrato, o token real, os nomes das empresas e a apresentação separada do frete.
 
@@ -12,7 +12,7 @@ A API de listagem inclui `produtoNome`, preservando o nome gravado no pedido. O 
 | Validação de eventos e montagem das saídas | `app/contratos.py` |
 | Rotas, JWT e erros RFC 7807 | `app/http.py` |
 | Postgres, Kafka (outbox, consumidor e DLT) e JWKS | `app/adaptadores/` |
-| Migração do schema `pedidos` | `migracoes/versions/0001_pedidos.py` |
+| Cópia do banco do BDSD para demo e CI (baseline e migrations 001 e 008) | `migracoes/bdsd/` |
 
 ## Testes de aceitação
 
@@ -98,9 +98,8 @@ docker compose -f compose.demo.yml up -d --build gateway console
 
 O Compose sobe:
 
-- PostgreSQL 16;
+- PostgreSQL 17, montado na primeira subida pelo baseline e pelas migrations do BDSD (`migracoes/bdsd`) e por `demo/dados.sql` (empresas, endereços e produto);
 - Redpanda, com os 14 tópicos;
-- a migração;
 - um emissor de JWT de teste;
 - duas réplicas de Pedidos;
 - o gateway Nginx em [localhost:18107](http://localhost:18107/docs);
@@ -109,7 +108,7 @@ O Compose sobe:
 
 Os dados e as credenciais valem só para a demonstração.
 
-Para semear uma negociação com os eventos de teste dos parceiros (PROF-05), rode o comando abaixo. Ele leva P1 e P2 a `VENDA_CONCLUIDA` e P3 a `CANCELADO`, e imprime os IDs e um token de comprador.
+Para semear uma negociação com os eventos de teste dos parceiros (PROF-05), rode o comando abaixo. Ele grava a negociação e as três ofertas no `public`, como Negociação e Mercado fariam, leva P1 e P2 a `VENDA_CONCLUIDA` e P3 a `CANCELADO`, e imprime os IDs e um token de comprador.
 
 ```powershell
 docker compose -f compose.demo.yml run --build --rm semear
@@ -129,13 +128,11 @@ Rotas da API:
 - `PUT /api/v1/pedidos/{id}/destino`;
 - `/health`, `/health/ready` e `/metrics`.
 
-Para parar o ambiente, use `docker compose -f compose.demo.yml stop`. Para apagar os dados, use `down -v`.
+Para parar o ambiente, use `docker compose -f compose.demo.yml stop`. Para apagar os dados, use `down -v`. O volume do banco se chama `pgdata-bdsd`; o `pgdata` antigo, do schema anterior ao BDSD, pode ser apagado.
 
 ## Conectar ao kit da turma
 
-O [override do Compose](compose.pedidos.yml) aponta `app1-pedidos` e `app2-pedidos` para este projeto. Use as variáveis de [.env.example](.env.example), o schema `pedidos`, a role de aplicação `svc_pedidos` e a role de migração fornecida pela Infra.
-
-Antes da primeira inicialização, `migracoes/env.py` trava e inspeciona as tabelas legadas que `0001` substitui. Havendo registros ou falta de permissão para inspecionar, a migração interrompe sem apagar os dados. Tabelas de exemplo vazias podem ser substituídas. Migração offline (`--sql`) é recusada, pois não permite essa inspeção. A revisão `0002` verifica a estrutura v2.2 e permite atualizar um banco v2.2 já marcado como `0001`, preservando seus registros. Um schema legado incompatível interrompe a migração com diagnóstico e exige backup e conversão acordada com Infra.
+O [override do Compose](compose.pedidos.yml) aponta `app1-pedidos` e `app2-pedidos` para este projeto. Use as variáveis de [.env.example](.env.example) e a role de aplicação `svc_pedidos`. O serviço não cria tabelas: o schema vem das migrations do BDSD.
 
 ## Deploy na AWS (ambiente de integração do kit)
 
@@ -146,26 +143,36 @@ O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta, incl
 | Variável | Sem ela |
 |---|---|
 | `JWKS_URL` | Usa `http://usuarios-service:8101/.well-known/jwks.json` (rede interna da AWS) |
-| `MIGRATION_DATABASE_URL` (role `portal_ddl`) | A Infra precisa executar `alembic upgrade head` até a revisão `0002` |
 | `KAFKA_GROUP_ID` | `pedidos-service-v1` |
 | `KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` no demo e no CI. Use `SASL_SSL` no Redpanda seguro da Infra. |
 | `KAFKA_SASL_MECHANISM` | `SCRAM-SHA-256` quando SASL estiver habilitado. |
 | `KAFKA_SASL_USERNAME` e `KAFKA_SASL_PASSWORD` | Credenciais fornecidas pela Infra, obrigatórias com SASL. |
 | `KAFKA_SSL_CAFILE` | CA do broker. Na AWS, o kit monta `/etc/portal-certs/ca.crt`. |
 
-Quando `MIGRATION_DATABASE_URL` existe, o container roda `alembic upgrade head` antes de subir. Uma trava no banco serializa as duas réplicas.
+O `/health/ready` exige as migrations `001_pedidos` e `008_pedido_temporario` do BDSD aplicadas, os grants de `svc_pedidos` e os 14 tópicos do Pedidos criados no broker. O workflow executa a suíte em PostgreSQL e Redpanda antes de publicar a imagem.
 
-O `/health/ready` exige o schema na revisão `0002` e os 14 tópicos do Pedidos criados no broker. O workflow executa a suíte em PostgreSQL e Redpanda antes de publicar a imagem.
+## Modelo de dados do BDSD
 
-## Integração com o modelo do BDSD
+O schema é o do [BDSD](https://github.com/zzMaverick/BDSD) (baseline DR-BD-002 e migrations `001_pedidos` e `008_pedido_temporario`). O Pedidos não tem migração própria.
 
-`PEDIDOS_BDSD_HIBRIDO=1` ativa o adaptador do [DR-BD-002](https://github.com/zzMaverick/BDSD). O pedido temporário e o histórico ficam em `pedidos`. A partir da venda, o adaptador usa o mesmo `pedidoId` em `public.pedido.id` e acompanha os estados até `ENTREGUE`. O endereço oficial e a comissão pertencem às integrações que gerenciam esses dados. O adaptador preserva esses campos e os dados de uma venda já existente com outro conteúdo.
+| Dado | Onde fica |
+|---|---|
+| Pedido com a negociação aberta (sem comprador) | `pedidos.pedido_temporario` |
+| Pedido vendido | `public.pedido`, com o mesmo id do temporário, que é apagado na venda |
+| Status corrente | `public.pedido.status` (antes da venda, `pedido_temporario.status`) |
+| Transições | `pedidos.pedido_historico`; as anteriores à venda ficam no `audit_log` e são copiadas na venda |
+| Produto, oferta, negociação e origem | leitura de `public.produto`, `public.fornecimento` e do endereço do fornecedor em `public.endereco` |
+| Destino, frete, pendências e o retrato do pedido para a API | `pedidos.audit_log` (só `INSERT`), em ações `ESTADO_*`; o registro mais recente vale |
+| Outbox, eventos processados e idempotência HTTP | `pedidos.outbox`, `pedidos.processed_events`, `pedidos.idempotency_keys` |
 
-Use o modo híbrido com o baseline do Banco, `pedidos` na revisão `0002` e `svc_pedidos` com `USAGE` em `public`, `SELECT` e `INSERT` em `public.pedido` e `UPDATE` na coluna `status`. A prontidão verifica acesso às colunas e esses privilégios. Empresa, produto e negociação precisam existir no modelo oficial com os UUIDs dos eventos. O produtor de Negociação e o Banco precisam definir como seus IDs passam do schema `negociacao` para `public.processo_negociacao`.
+Cancelamento antes da venda apaga a linha de `pedido_temporario`; a consulta continua mostrando o pedido `CANCELADO`, a partir do `audit_log`. Empresa, produto, negociação e oferta precisam existir no `public` com os UUIDs dos eventos: sem a oferta, a solicitação fica pendente e é reavaliada; sem a empresa compradora, a venda falha e vai para a DLT depois de 3 tentativas.
 
-O serviço tenta sincronizar na mesma transação da atualização do pedido. Se faltar uma referência no `public` ou uma aquisição de lock da operação passar de 250 ms, preserva a atualização e a outbox em `pedidos`, registra o motivo nos logs e tenta novamente durante a reconciliação. Quantidades fracionárias ou acima do limite do `INT` ficam exatas no pedido técnico e geram `BDSD_QUANTIDADE_INCOMPATIVEL` até que a representação oficial seja definida.
+Provisórios, aguardando o grupo de Banco:
 
-Os testes de integração usam PostgreSQL real. Para executá-los com o DDL completo do Banco, disponibilize o `01_estrutura.sql` em um caminho legível pelo processo de teste e use `PEDIDOS_BDSD_BASELINE` com esse caminho. Cada teste provisiona um banco descartável.
+- **Peso.** `public.produto` não tem `peso_unitario_kg`. O serviço usa o peso do último `produto_cadastrado`/`produto_atualizado`; sem ele, produtos em `UN`, `CX` e `L` ficam em `PESO_AUSENTE`.
+- **Destino.** `public.pedido` só tem `endereco_destino_id` e o comprador informa cidade e UF. O serviço liga ao endereço do comprador com a mesma cidade e UF, se existir; senão deixa nulo. A cidade e a UF informadas ficam no `audit_log`.
+
+Os testes de integração (`tests/test_postgres_integracao.py`) montam um banco descartável com os arquivos de `migracoes/bdsd` para cada teste.
 
 ## Cliente para UX e contratos verificados
 

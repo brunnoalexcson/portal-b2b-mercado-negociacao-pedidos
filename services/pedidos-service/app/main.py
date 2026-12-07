@@ -72,7 +72,7 @@ def configurar_logs():
     raiz.setLevel(os.getenv("LOG_LEVEL", "INFO"))
 
 
-async def laco_reconciliar(app, repositorio_bdsd=None):
+async def laco_reconciliar(app):
     while True:
         await asyncio.sleep(60)
         try:
@@ -81,18 +81,10 @@ async def laco_reconciliar(app, repositorio_bdsd=None):
                 log.info("Reconciliação aplicou %s itens", criados)
         except Exception as exc:
             log.warning("Reconciliação adiada: %s", type(exc).__name__)
-        if repositorio_bdsd is not None:
-            try:
-                total = await asyncio.to_thread(repositorio_bdsd.reconciliar_publico)
-                if total:
-                    log.info("BDSD sincronizou %s vendas", total)
-            except Exception as exc:
-                log.warning("Reconciliação BDSD adiada: %s", type(exc).__name__)
 
 
 def criar_app_real() -> FastAPI:
     """Ponto de entrada do Uvicorn (--factory): adaptadores reais a partir do ambiente."""
-    from app.adaptadores.bdsd import PostgresRepositorioBdsd
     from app.adaptadores.jwks import ChavesJwks
     from app.adaptadores.kafka import KafkaEventBus, opcoes_seguranca
     from app.adaptadores.postgres import PostgresRepositorio
@@ -100,9 +92,7 @@ def criar_app_real() -> FastAPI:
 
     configurar_logs()
     seguranca_kafka = opcoes_seguranca(os.environ)
-    usar_bdsd = os.getenv("PEDIDOS_BDSD_HIBRIDO") == "1"
-    tipo_repositorio = PostgresRepositorioBdsd if usar_bdsd else PostgresRepositorio
-    repositorio = tipo_repositorio(os.environ["DATABASE_URL"])
+    repositorio = PostgresRepositorio(os.environ["DATABASE_URL"])
     bus = KafkaEventBus(repositorio, os.environ["KAFKA_BOOTSTRAP_SERVERS"],
                         os.getenv("KAFKA_GROUP_ID", "pedidos-service-v1"), seguranca=seguranca_kafka)
     app = create_app(bus, RelogioSistema(), repositorio, ChavesJwks(os.getenv("JWKS_URL", JWKS_PADRAO)),
@@ -114,7 +104,7 @@ def criar_app_real() -> FastAPI:
     async def ciclo(_app):
         repositorio.abrir()
         tarefas = [asyncio.create_task(bus.executar()),
-                   asyncio.create_task(laco_reconciliar(app, repositorio if usar_bdsd else None))]
+                   asyncio.create_task(laco_reconciliar(app))]
         try:
             yield
         finally:
