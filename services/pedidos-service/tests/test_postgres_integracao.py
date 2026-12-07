@@ -1,4 +1,4 @@
-"""Repositório Postgres sobre o modelo do BDSD (baseline + migrations 001 e 008), com PostgreSQL real da demo."""
+"""Repositório Postgres sobre o modelo do BDSD (baseline + migrations 005, 009 e 012), com PostgreSQL real da demo."""
 import os
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timezone
@@ -306,3 +306,16 @@ def test_cursores_percorrem_pendencias_e_entregas_com_empates(banco):
         assert len(repo.listar_entregas_pendentes(pedido["pedidoId"], 200)) == 104
     finally:
         repo.fechar()
+
+
+def test_peso_vem_de_produto_detalhe(ambiente):
+    admin, abrir = ambiente
+    with psycopg.connect(admin) as conn:
+        conn.execute("UPDATE public.produto SET unidade_medida = 'UN' WHERE id = %s", (PROD,))
+        conn.execute("INSERT INTO produtos.produto_detalhe (produto_id, peso_unitario_kg) VALUES (%s, 60)", (PROD,))
+    amb = abrir()
+    amb.produto()
+    amb.oferta(1)
+    amb.solicitar(1)
+    pedido = amb.pedido(1)
+    assert (pedido["unidade"], pedido["pesoKg"]) == ("UN", Decimal("300.000"))

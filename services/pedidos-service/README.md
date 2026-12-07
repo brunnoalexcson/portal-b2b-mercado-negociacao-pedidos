@@ -12,7 +12,7 @@ A API de listagem inclui `produtoNome`, preservando o nome gravado no pedido. O 
 | Validação de eventos e montagem das saídas | `app/contratos.py` |
 | Rotas, JWT e erros RFC 7807 | `app/http.py` |
 | Postgres, Kafka (outbox, consumidor e DLT) e JWKS | `app/adaptadores/` |
-| Cópia do banco do BDSD para demo e CI (baseline e migrations 001 e 008) | `migracoes/bdsd/` |
+| Cópia do banco do BDSD para demo e CI (baseline e migrations 005, 009 e 012) | `migracoes/bdsd/` |
 
 ## Testes de aceitação
 
@@ -149,11 +149,11 @@ O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta, incl
 | `KAFKA_SASL_USERNAME` e `KAFKA_SASL_PASSWORD` | Credenciais fornecidas pela Infra, obrigatórias com SASL. |
 | `KAFKA_SSL_CAFILE` | CA do broker. Na AWS, o kit monta `/etc/portal-certs/ca.crt`. |
 
-O `/health/ready` exige as migrations `001_pedidos` e `008_pedido_temporario` do BDSD aplicadas, os grants de `svc_pedidos` e os 14 tópicos do Pedidos criados no broker. O workflow executa a suíte em PostgreSQL e Redpanda antes de publicar a imagem.
+O `/health/ready` exige as migrations `005_pedidos`, `009_pedido_temporario` e `012_produto_detalhe` do BDSD aplicadas, os grants de `svc_pedidos` e os 14 tópicos do Pedidos criados no broker. O workflow executa a suíte em PostgreSQL e Redpanda antes de publicar a imagem.
 
 ## Modelo de dados do BDSD
 
-O schema é o do [BDSD](https://github.com/zzMaverick/BDSD) (baseline DR-BD-002 e migrations `001_pedidos` e `008_pedido_temporario`). O Pedidos não tem migração própria.
+O schema é o do [BDSD](https://github.com/zzMaverick/BDSD) (baseline DR-BD-002 e migrations `005_pedidos`, `009_pedido_temporario` e `012_produto_detalhe`). O Pedidos não tem migração própria.
 
 | Dado | Onde fica |
 |---|---|
@@ -161,15 +161,16 @@ O schema é o do [BDSD](https://github.com/zzMaverick/BDSD) (baseline DR-BD-002 
 | Pedido vendido | `public.pedido`, com o mesmo id do temporário, que é apagado na venda |
 | Status corrente | `public.pedido.status` (antes da venda, `pedido_temporario.status`) |
 | Transições | `pedidos.pedido_historico`; as anteriores à venda ficam no `audit_log` e são copiadas na venda |
-| Produto, oferta, negociação e origem | leitura de `public.produto`, `public.fornecimento` e do endereço do fornecedor em `public.endereco` |
+| Produto, peso, oferta, negociação e origem | leitura de `public.produto`, `produtos.produto_detalhe`, `public.fornecimento` e do endereço do fornecedor em `public.endereco` |
 | Destino, frete, pendências e o retrato do pedido para a API | `pedidos.audit_log` (só `INSERT`), em ações `ESTADO_*`; o registro mais recente vale |
 | Outbox, eventos processados e idempotência HTTP | `pedidos.outbox`, `pedidos.processed_events`, `pedidos.idempotency_keys` |
 
 Cancelamento antes da venda apaga a linha de `pedido_temporario`; a consulta continua mostrando o pedido `CANCELADO`, a partir do `audit_log`. Empresa, produto, negociação e oferta precisam existir no `public` com os UUIDs dos eventos: sem a oferta, a solicitação fica pendente e é reavaliada; sem a empresa compradora, a venda falha e vai para a DLT depois de 3 tentativas.
 
-Provisórios, aguardando o grupo de Banco:
+O peso unitário vem de `produtos.produto_detalhe` (migration 012); sem linha lá, do último `produto_cadastrado`/`produto_atualizado`; sem nenhum dos dois, produtos em `UN`, `CX` e `L` ficam em `PESO_AUSENTE`.
 
-- **Peso.** `public.produto` não tem `peso_unitario_kg`. O serviço usa o peso do último `produto_cadastrado`/`produto_atualizado`; sem ele, produtos em `UN`, `CX` e `L` ficam em `PESO_AUSENTE`.
+Provisório, aguardando o grupo de Banco:
+
 - **Destino.** `public.pedido` só tem `endereco_destino_id` e o comprador informa cidade e UF. O serviço liga ao endereço do comprador com a mesma cidade e UF, se existir; senão deixa nulo. A cidade e a UF informadas ficam no `audit_log`.
 
 Os testes de integração (`tests/test_postgres_integracao.py`) montam um banco descartável com os arquivos de `migracoes/bdsd` para cada teste.

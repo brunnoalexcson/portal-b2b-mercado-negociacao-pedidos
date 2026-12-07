@@ -1,4 +1,4 @@
-"""PedidosRepositorio real: psycopg 3, pool ≤ 5, role svc_pedidos, modelo do BDSD (baseline + migrations 001 e 008).
+"""PedidosRepositorio real: psycopg 3, pool ≤ 5, role svc_pedidos, modelo do BDSD (baseline + migrations 005, 009 e 012).
 
 Onde fica cada dado:
 - pedido com leilão aberto (sem comprador): pedidos.pedido_temporario. Na venda, vira public.pedido com o
@@ -6,8 +6,9 @@ Onde fica cada dado:
 - status corrente: public.pedido.status (ou pedido_temporario.status antes da venda).
 - transições: pedidos.pedido_historico, que exige public.pedido. Antes da venda ficam no audit_log e são
   copiadas para o histórico na venda.
-- produto, oferta e negociação: leitura de public.produto, public.fornecimento e public.endereco.
-- o que não cabe nessas tabelas (destino, frete, pendências, peso, snapshot do pedido para a API):
+- produto, oferta e negociação: leitura de public.produto, produtos.produto_detalhe (peso), public.fornecimento
+  e public.endereco.
+- o que não cabe nessas tabelas (destino, frete, pendências, snapshot do pedido para a API):
   pedidos.audit_log, que só aceita INSERT. O registro mais recente de cada chave vale; as ações internas
   começam com ESTADO_ e não se misturam com as ações de auditoria do serviço.
 """
@@ -199,7 +200,7 @@ class PostgresRepositorio:
         self._executar("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (chave,))
 
     def disponivel(self):
-        """Pronto quando as migrations 001 e 008 do BDSD estão aplicadas e os grants de svc_pedidos existem."""
+        """Pronto quando as migrations 005, 009 e 012 do BDSD estão aplicadas e os grants de svc_pedidos existem."""
         try:
             with self.pool.connection(timeout=2) as conn:
                 linha = conn.execute("""
@@ -209,7 +210,8 @@ class PostgresRepositorio:
                        AND has_table_privilege('pedidos.outbox', 'INSERT, UPDATE')
                        AND has_table_privilege('pedidos.processed_events', 'INSERT')
                        AND has_table_privilege('pedidos.idempotency_keys', 'INSERT, UPDATE')
-                       AND has_table_privilege('public.pedido', 'INSERT, UPDATE') AS pronto
+                       AND has_table_privilege('public.pedido', 'INSERT, UPDATE')
+                       AND has_table_privilege('produtos.produto_detalhe', 'SELECT') AS pronto
                 """).fetchone()
             return bool(linha and linha["pronto"])
         except Exception:
@@ -252,8 +254,10 @@ class PostgresRepositorio:
             self._travar("produto:" + produto_id)
         if _uuid(produto_id) is None:
             return None
-        oficial = self._um("""SELECT nome, unidade_medida, tipo_transporte_necessario FROM public.produto
-                              WHERE id = %s""", (_uuid(produto_id),))
+        oficial = self._um("""SELECT p.nome, p.unidade_medida, p.tipo_transporte_necessario, d.peso_unitario_kg
+                              FROM public.produto p
+                              LEFT JOIN produtos.produto_detalhe d ON d.produto_id = p.id
+                              WHERE p.id = %s""", (_uuid(produto_id),))
         if oficial is None:
             return None
         projetado = self._ultimo((ESTADO_PRODUTO,), "detalhe->>'produtoId' = %s", (produto_id,))
@@ -263,9 +267,8 @@ class PostgresRepositorio:
         return {"produtoId": produto_id, "nome": oficial["nome"] or evento.get("nome"),
                 "unidade": unidade.upper() if unidade else None,
                 "tipoTransporte": transporte.upper() if transporte else None,
-                # TODO(BDSD): public.produto ainda não tem peso_unitario_kg. Provisório: o peso do último
-                # produto_cadastrado/produto_atualizado consumido; sem ele, UN/CX/L ficam em PESO_AUSENTE.
-                "pesoUnitarioKg": _decimal(evento.get("pesoUnitarioKg")),
+                # Peso de produtos.produto_detalhe (BDSD 012); sem linha lá, o do último evento de produto.
+                "pesoUnitarioKg": oficial["peso_unitario_kg"] or _decimal(evento.get("pesoUnitarioKg")),
                 "timestamp": _instante(evento.get("timestamp"))}
 
     @traduzir
