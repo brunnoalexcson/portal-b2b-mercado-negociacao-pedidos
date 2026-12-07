@@ -1,8 +1,8 @@
 -- Negociação: schema negociacao, com o controle interno do serviço e o que o public não tem
 -- como calcular hoje. Complementa a 006_negociacao.sql; nenhuma tabela do public muda.
 --
--- No public o serviço grava processo_negociacao, negociacao_detalhe, negociacao_lance e negociacao_proposta e
--- calcula o resto: melhor lance e total de lances (negociacao_lance); preço da oferta, preço atual, vez, total de
+-- No public o serviço grava processo_negociacao, negociacao_detalhe, negociacao_lance, negociacao_proposta e um
+-- fornecimento por oferta da negociação (a da venda direta e cada item do lote do leilão), e calcula o resto: melhor lance e total de lances (negociacao_lance); preço da oferta, preço atual, vez, total de
 -- propostas e fornecedor da venda direta (negociacao_proposta, que começa com a oferta do fornecedor);
 -- criado_em e encerrado_em (data_inicio e data_fim); comprador do leilão (lance vencedor).
 --
@@ -16,7 +16,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'portal_ddl') THEN
         CREATE SCHEMA negociacao AUTHORIZATION portal_ddl;
         -- portal_ddl precisa de REFERENCES para criar as chaves estrangeiras.
-        GRANT REFERENCES ON public.processo_negociacao TO portal_ddl;
+        GRANT REFERENCES ON public.processo_negociacao, public.fornecimento TO portal_ddl;
         PERFORM pg_catalog.set_config('role', 'portal_ddl', true);
     ELSE
         CREATE SCHEMA negociacao;
@@ -29,10 +29,9 @@ CREATE TABLE negociacao.negociacao (
     -- shortcut: venda direta; o comprador vem da demanda do evento do Mercado, que pode não estar em
     -- public.demanda (nesse caso negociacao_detalhe.demanda_id fica nulo). Sai quando o Mercado usar public.demanda.
     comprador_id VARCHAR(64),
-    -- shortcut: venda direta; a oferta do evento do Mercado. Nenhum public.fornecimento aponta para esta
-    -- negociação: o Mercado lê public.fornecimento como estoque e não cria uma linha por negociação. Sai quando
-    -- o Mercado criar o public.fornecimento de cada negociação.
-    fornecimento_id VARCHAR(64),
+    -- Venda direta: id da oferta no Mercado (o fornecimentoId dos eventos). A oferta desta negociação é a linha de
+    -- public.fornecimento com este negociacao_id; o id dela é outro, porque a mesma oferta entra em várias negociações.
+    oferta_id VARCHAR(64),
     -- Situação da reserva do pedido temporário (venda direta).
     reserva_situacao VARCHAR(20),
     -- O Pedidos informa o pedido ao confirmar a reserva, quando ele ainda está em pedidos.pedido_temporario;
@@ -42,22 +41,17 @@ CREATE TABLE negociacao.negociacao (
     CONSTRAINT ck_negociacao_reserva CHECK (reserva_situacao IN ('PENDENTE', 'CONFIRMADA', 'RECUSADA'))
 );
 
--- shortcut: itens do lote do leilão, como o Mercado mandou no leilao_iniciado. Pelo mesmo motivo de
--- fornecimento_id acima, não há public.fornecimento ligado ao leilão; sai junto com ele. valor_item não é guardado (quantidade × preço);
--- participacao é, porque é recalculada só sobre os itens confirmados quando as reservas terminam.
+-- Item do lote do leilão: fornecedor, produto, preço e quantidade ficam no public.fornecimento do item; aqui, o
+-- que ele não tem. participacao é guardada porque é recalculada só sobre os itens confirmados quando as reservas
+-- terminam; situacao RECUSADA também deixa o public.fornecimento com ativo = false.
 CREATE TABLE negociacao.oferta_leilao (
-    negociacao_id UUID NOT NULL REFERENCES public.processo_negociacao (id),
-    fornecimento_id VARCHAR(64) NOT NULL,
-    fornecedor_id VARCHAR(64) NOT NULL,
-    quantidade INT NOT NULL,
-    preco_unitario DECIMAL(18,4) NOT NULL,
+    fornecimento_id UUID NOT NULL PRIMARY KEY REFERENCES public.fornecimento (id),
+    -- id da oferta no Mercado (o fornecimentoId dos eventos)
+    oferta_id VARCHAR(64) NOT NULL,
     participacao NUMERIC(6,4) NOT NULL,
     ordem INT NOT NULL,
     situacao VARCHAR(20) NOT NULL,
     pedido_id VARCHAR(64),
-    CONSTRAINT pk_oferta_leilao PRIMARY KEY (negociacao_id, fornecimento_id),
-    CONSTRAINT ck_oferta_leilao_quantidade CHECK (quantidade > 0),
-    CONSTRAINT ck_oferta_leilao_preco CHECK (preco_unitario >= 0),
     CONSTRAINT ck_oferta_leilao_ordem CHECK (ordem >= 1),
     CONSTRAINT ck_oferta_leilao_situacao CHECK (situacao IN ('PENDENTE', 'CONFIRMADA', 'RECUSADA'))
 );

@@ -5,7 +5,7 @@
 | Campo | Valor |
 |---|---|
 | Identificador | ESP-NEG-001 |
-| Versão | 1.11 |
+| Versão | 1.12 |
 | Status | Em revisão (aguarda o gate G1 do QA) |
 | Serviço / Bounded context | `negociacao-service` (microsserviço 6 do Portal B2B Distribuído): Negociação e Leilão. Porta `8106`, rotas `/api/v1/negociacoes`, tabelas no `public` do grupo de Banco (`processo_negociacao`, `negociacao_detalhe`, `negociacao_lance` e `negociacao_proposta`) e no schema `negociacao`, role `svc_negociacao` |
 | Autores (PO / Dev / QA) | PO e Dev: Caio Almeida Oliveira (grupo Mercado, Negociação/Leilão e Pedidos). QA: Grupo de Teste e Qualidade (revisão no gate G1) |
@@ -268,7 +268,7 @@ Os atributos marcados como **calculado** não são gravados: saem dos lances e d
 | totalLances | inteiro ≥ 0 | Sim | **Calculado:** quantidade de lances; 0 sem lances. |
 | compradorId | string 1–64 | Não | Leilão: **calculado**, empresa do lance vencedor quando o status é `ENCERRADO`. Direta: `demandas[0].compradorId` do evento, em `negociacao.negociacao` (a demanda pode não estar em `public.demanda`). |
 | demandaId | string 1–64 | Não | Direta: `demandas[0].demandaId` do evento, gravado em `negociacao_detalhe.demanda_id` só se existir em `public.demanda` (FK); senão, `null`. Leilão: `null`. Não aparece na API. |
-| fornecimentoId | string 1–64 | Direta | Direta: `ofertas[0].fornecimentoId`, em `negociacao.negociacao` (nenhum `public.fornecimento` aponta para a negociação). Leilão: `null`. |
+| fornecimentoId | string 1–64 | Direta | Direta: `ofertas[0].fornecimentoId` (id da oferta no Mercado, usado nos eventos), na coluna `negociacao.negociacao.oferta_id`. A oferta desta negociação é gravada como uma linha de `public.fornecimento` com `negociacao_id` = `negociacaoId`, fornecedor, produto, `precoOferta` e `quantidade`; `ativo = false` quando a reserva é recusada (D59). Leilão: `null`. |
 | fornecedorId | string 1–64 | Direta | Direta: **calculado**, empresa da proposta de abertura (`ofertas[0].fornecedorId`). Leilão: `null`. |
 | quantidade | quantidade | Direta | Direta: `ofertas[0].quantidade`, na coluna `quantidade_total`. Leilão: `null`. |
 | precoOferta | valor monetário | Direta | Direta: **calculado**, preço da proposta de abertura (`ofertas[0].precoUnitario`). Leilão: `null`. |
@@ -283,19 +283,19 @@ Os atributos marcados como **calculado** não são gravados: saem dos lances e d
 | criadoEm | instante | Sim | Igual a `dataInicio` (coluna `data_inicio`, D56): na direta, `clock.now()` no consumo do evento de abertura; no leilão, `iniciaEm`. |
 | encerradoEm | instante | Não | `clock.now()` quando a negociação chega a um estado final, na coluna `data_fim` (D56). |
 
-#### OfertaLeilao (tabela `negociacao.oferta_leilao`, chave `(negociacaoId, fornecimentoId)`)
+#### OfertaLeilao (uma linha de `public.fornecimento` por item, com `negociacao.oferta_leilao` para o resto; D59)
 
 | Atributo | Tipo | Obrigatório | Restrições / origem |
 |---|---|---|---|
-| negociacaoId | UUID | Sim | Leilão ao qual pertence. |
-| fornecimentoId | string 1–64 | Sim | `itens[].fornecimentoId` do `leilao_iniciado`. Único por leilão. |
-| fornecedorId | string 1–64 | Sim | Do item. |
-| quantidade | quantidade | Sim | Do item. |
-| precoUnitario | valor monetário | Sim | Do item; não muda. |
+| negociacaoId | UUID | Sim | Leilão ao qual pertence; `public.fornecimento.negociacao_id`. |
+| fornecimentoId | string 1–64 | Sim | `itens[].fornecimentoId` do `leilao_iniciado` (id da oferta no Mercado), na coluna `negociacao.oferta_leilao.oferta_id`. Único por leilão. O id da linha de `public.fornecimento` é gerado pelo banco e não aparece na API nem nos eventos. |
+| fornecedorId | UUID | Sim | Do item; `public.fornecimento.fornecedor_id`, FK para `public.empresa` (fora dela, o `leilao_iniciado` vai para a DLT). |
+| quantidade | quantidade | Sim | Do item; `public.fornecimento.quantidade_disponivel`. |
+| precoUnitario | valor monetário | Sim | Do item; `public.fornecimento.preco_unitario`; não muda. |
 | valorItem | valor monetário | Sim | **Calculado:** `quantidade × precoUnitario`, 2 casas, `ROUND_HALF_UP`, como o Mercado calcula o item. |
 | participacao | participação | Sim | Do item; recalculada pela RN-05. |
 | ordem | inteiro ≥ 1 | Sim | Posição do item na lista `itens` do evento (1 para o primeiro). Ordena as ofertas, os pedidos temporários e o rateio. Não aparece na API. |
-| situacao | enum | Sim | `"PENDENTE"` na abertura; `"CONFIRMADA"` ou `"RECUSADA"` por `pedido_atualizado` (RN-04). |
+| situacao | enum | Sim | `"PENDENTE"` na abertura; `"CONFIRMADA"` ou `"RECUSADA"` por `pedido_atualizado` (RN-04). `"RECUSADA"` grava `public.fornecimento.ativo = false`. |
 | pedidoId | string 1–64 | Não | Recebido em `pedido_atualizado` `CONFIRMADA`. Não aparece na API. |
 
 #### Lance (tabela `public.negociacao_lance`, `UNIQUE(negociacaoId, sequencia)`)
@@ -323,7 +323,7 @@ Os atributos marcados como **calculado** não são gravados: saem dos lances e d
 | sequencia | inteiro ≥ 1 | Sim | 1 na abertura; +1 a cada contraproposta. |
 | criadoEm | instante | Sim | `clock.now()`. |
 
-Tabelas técnicas, no schema `negociacao`: `negociacao.idempotency_keys` (escopo, hash do corpo, status, corpo `TEXT` com os bytes exatos da resposta original e `Location`, `criado_em`; validade de 24 h; RN-18), `negociacao.processed_events` (`source`, `event_id` únicos, `topico`, `processado_em`) e `negociacao.outbox` (`event_id` UUID único, `sequencia`, `topico`, `chave`, `envelope` JSONB, `traceparent` `VARCHAR(128)` opcional, `tentativas`, `proximo_envio`, `confirmado_em`, `criado_em`). As três passam por expurgo periódico a cada 1 h (`idempotency_keys` > 24 h, `processed_events` > 8 dias e `outbox` confirmada > 24 h; §5.1). A tabela `processo_negociacao` é a do script do grupo de Banco (`01_estrutura.sql` de `zzMaverick/BDSD`): `id`, `produto_id` (UUID, FK para `public.produto`), `modo`, `status`, `data_inicio`, `data_fim` e `valor_reserva` (`precoInicial`). As tabelas `negociacao_detalhe`, `negociacao_lance` e `negociacao_proposta` são as da migração `006_negociacao.sql` do grupo de Banco (resposta à BDSD#13), copiada sem mudança em `services/negociacao-service/demo/006_negociacao.sql`; o schema `negociacao` (`negociacao`, `oferta_leilao` e as três tabelas técnicas) está em `demo/negociacao_schema.sql`, enviado ao Banco para revisão (D55). Dinheiro `NUMERIC(18,4)`; quantidade `INT`; participação `NUMERIC(6,4)`; instantes `TIMESTAMPTZ`. O serviço não cria nem altera tabelas (D50): no RDS, quem as cria é o grupo de Banco; na demonstração, o PostgreSQL carrega o script do Banco, o `006_negociacao.sql`, o `negociacao_schema.sql` e o `demo/init.sql` (role, permissões, o produto e as empresas e demandas da demonstração) na primeira subida (D51, D57).
+Tabelas técnicas, no schema `negociacao`: `negociacao.idempotency_keys` (escopo, hash do corpo, status, corpo `TEXT` com os bytes exatos da resposta original e `Location`, `criado_em`; validade de 24 h; RN-18), `negociacao.processed_events` (`source`, `event_id` únicos, `topico`, `processado_em`) e `negociacao.outbox` (`event_id` UUID único, `sequencia`, `topico`, `chave`, `envelope` JSONB, `traceparent` `VARCHAR(128)` opcional, `tentativas`, `proximo_envio`, `confirmado_em`, `criado_em`). As três passam por expurgo periódico a cada 1 h (`idempotency_keys` > 24 h, `processed_events` > 8 dias e `outbox` confirmada > 24 h; §5.1). A tabela `processo_negociacao` é a do script do grupo de Banco (`01_estrutura.sql` de `zzMaverick/BDSD`): `id`, `produto_id` (UUID, FK para `public.produto`), `modo`, `status`, `data_inicio`, `data_fim` e `valor_reserva` (`precoInicial`). As tabelas `negociacao_detalhe`, `negociacao_lance` e `negociacao_proposta` são as da migração `006_negociacao.sql` do grupo de Banco (resposta à BDSD#13), copiada sem mudança em `services/negociacao-service/demo/006_negociacao.sql`; cada oferta da negociação é uma linha de `public.fornecimento` do script do Banco (D59); o schema `negociacao` (`negociacao`, `oferta_leilao` e as três tabelas técnicas) está em `demo/negociacao_schema.sql`, enviado ao Banco para revisão (D55). Dinheiro `NUMERIC(18,4)`; quantidade `INT`; participação `NUMERIC(6,4)`; instantes `TIMESTAMPTZ`. O serviço não cria nem altera tabelas (D50): no RDS, quem as cria é o grupo de Banco; na demonstração, o PostgreSQL carrega o script do Banco, o `006_negociacao.sql`, o `negociacao_schema.sql` e o `demo/init.sql` (role, permissões, o produto e as empresas e demandas da demonstração) na primeira subida (D51, D57).
 
 ### 6.2 Estados e transições
 
@@ -1820,6 +1820,7 @@ Regras do professor citadas: P1 (o leilão existe quando a demanda supera a ofer
 | D56 | Decisão (Caio, 2026-12-07) | Datas no `processo_negociacao` | `criadoEm` é `data_inicio` e `encerradoEm` é `data_fim`, como pediu o grupo de Banco. No leilão, `criadoEm` passa a ser `iniciaEm`, e `data_fim` troca o prazo pelo instante do encerramento. |
 | D57 | Decisão (Caio, 2026-12-07) | Empresas da demonstração | Lance e proposta têm FK para `public.empresa`, e o lance para `public.demanda`. A demonstração usa 5 empresas e 2 demandas fixas, com UUID, gravadas pelo `demo/init.sql`; o teste de fluxo real grava as suas a cada execução. |
 | D58 | Decisão (Caio, 2026-12-07) | Empresa ou demanda inexistente | Lance ou proposta com empresa ou `demandaId` fora do `public` (ou sem formato UUID) responde 422 `REFERENCIA_INEXISTENTE`, e não 500. Substitui a gravação sem conferência do `demandaId` (D38). |
+| D59 | Decisão (Caio, 2026-12-07) | Oferta em `public.fornecimento` | A Negociação grava uma linha de `public.fornecimento` por oferta da negociação (a da venda direta e cada item do lote), com id gerado pelo banco; o id da oferta no Mercado (`fornecimentoId` dos eventos) fica em `oferta_id` no schema `negociacao`, e os eventos não mudam. Reserva recusada → `ativo = false`. Combinado com o Mercado em 07/12: ele não grava no `public` e quem muda a oferta durante a negociação é a Negociação. Fornecedor fora de `public.empresa` leva o evento de abertura para a DLT. |
 | PR-04 | Premissa (derivada) | Aceite e vez | Só a parte da vez aceita (aceita a proposta da outra parte); o aceite exige reserva confirmada, para não fechar venda sem estoque reservado; o prazo de 48 h conta da última proposta. |
 | PR-05 | Premissa (alinhamento) | Quantidade | Inteiro, como no Mercado e nas colunas `INT` do `public` do Banco (D54). O Pedidos aceita inteiro na quantidade que recebe. |
 | PR-06 | Premissa (alinhamento) | `valorUnitario` no leilão | `valorTotal / quantidade` de cada alocação, com 2 casas; `valorTotal` é o valor que vale (RN-11). O Pedidos grava os dois sem recalcular (ESP-PED-001 RN-09). |
@@ -1893,3 +1894,4 @@ Pré-conferência do autor antes do gate G1; o QA confirma ou desmarca cada item
 | 1.9 | 2026-12-05 | Caio Almeida Oliveira | Tabelas no `public` do grupo de Banco (D49 a D53): `processo_negociacao` mais as 7 `negociacao_*` da BDSD#13 (§6.1), sem Alembic nem `MIGRATION_DATABASE_URL` (§5), `/health/ready` conferindo as tabelas (§5.1), `produtoId` UUID nos eventos consumidos (§7.3 e schemas de `leilao_iniciado` e `modo_negociacao_definido`), RNF-11 e CA-60 sem schema próprio, D4 e D45 revistas, INT-NEG-06 apontando a BDSD#13. |
 | 1.10 | 2026-12-05 | Caio Almeida Oliveira | Quantidade inteira, como no Mercado (D54): §4, validação dos eventos (§7.3), exemplos e critérios de aceitação com quantidades inteiras, colunas `INT` nas tabelas da BDSD#13 (§6.1), PR-05 e PR-09 revistas; schemas de `leilao_iniciado`, `modo_negociacao_definido`, `negociacao_fechada` e `pedido_temporario_solicitado` com quantidade `integer`. |
 | 1.11 | 2026-12-07 | Caio Almeida Oliveira | Modelo do grupo de Banco da BDSD#13 (D55 a D58): só `processo_negociacao` e as 3 tabelas da migração `006_negociacao.sql` no `public`, atributos calculados na leitura e schema `negociacao` para o resto (§6.1); `criadoEm` e `encerradoEm` em `data_inicio` e `data_fim`; erro `REFERENCIA_INEXISTENTE` (§10); empresas e demandas fixas na demonstração; INT-NEG-06 atualizada. |
+| 1.12 | 2026-12-07 | Caio Almeida Oliveira | Oferta da direta e itens do leilão em `public.fornecimento`, com o id do Mercado em `oferta_id` no schema `negociacao` (D59, §6.1). |

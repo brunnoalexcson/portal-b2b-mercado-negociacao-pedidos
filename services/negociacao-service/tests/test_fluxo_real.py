@@ -335,6 +335,15 @@ def test_direta_abre_com_demanda_fora_do_banco():
                       else None)
     assert (detalhe["status"], detalhe["compradorId"], detalhe["reservaSituacao"]) == ("ABERTO", COMPRADOR, "PENDENTE")
 
+    # a oferta da direta vira o public.fornecimento da negociação; o id do Mercado fica em negociacao.negociacao
+    with psycopg.connect(DSN) as conexao:
+        oferta = conexao.execute(
+            "SELECT f.fornecedor_id::text, f.quantidade_disponivel, f.preco_unitario, f.ativo, n.oferta_id "
+            "FROM public.fornecimento f JOIN negociacao.negociacao n ON n.id = f.negociacao_id WHERE n.id = %s",
+            (negociacao_id,),
+        ).fetchall()
+    assert oferta == [(FORNECEDOR, 10, D("130.0000"), True, OFERTA)]
+
 
 def test_proposta_de_empresa_fora_do_banco_responde_422():
     negociacao_id = str(uuid4())
@@ -498,6 +507,14 @@ def test_abertura_recalculo_de_lote_e_deserto_no_leilao():
     assert recalculado["ofertas"][0]["situacao"] == "CONFIRMADA"
     assert recalculado["ofertas"][1]["fornecimentoId"] == OFERTA_B
     assert recalculado["ofertas"][1]["situacao"] == "RECUSADA"
+    # cada item é um public.fornecimento da negociação; a reserva recusada o desativa
+    with psycopg.connect(DSN) as conexao:
+        itens = conexao.execute(
+            "SELECT f.fornecedor_id::text, f.quantidade_disponivel, f.ativo, o.oferta_id FROM public.fornecimento f "
+            "JOIN negociacao.oferta_leilao o ON o.fornecimento_id = f.id WHERE f.negociacao_id = %s ORDER BY o.ordem",
+            (leilao_id,),
+        ).fetchall()
+    assert itens == [(FORNECEDOR_A, 5, True, OFERTA_A), (FORNECEDOR_B, 15, False, OFERTA_B)]
 
     # Segundo leilão com as duas ofertas recusadas -> DESERTO e exatamente 1 negociacao_fechada.
     deserto_id = str(uuid4())
