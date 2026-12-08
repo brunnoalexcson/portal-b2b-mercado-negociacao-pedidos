@@ -432,7 +432,7 @@ O schema é do grupo de Banco de Dados (repositório `zzMaverick/BDSD`, baseline
 | Auditoria, destino, frete, pendências e retrato do pedido para a API | `pedidos.audit_log`, em registros `ESTADO_*` (vale o mais recente) | Só leitura e inserção |
 | Endereço de destino | `public.endereco`, ligado ao comprador, tipo `ENTREGA` | Leitura e escrita |
 | Outbox, eventos processados, idempotência | `pedidos.outbox`, `pedidos.processed_events`, `pedidos.idempotency_keys` | Leitura e escrita |
-| Produto, peso, oferta, negociação, origem | `public.produto`, `produtos.produto_detalhe`, `public.fornecimento` (achado pelo vínculo `fornecimentos.fornecimento_oferta`), `public.processo_negociacao`, `public.endereco` do fornecedor | Leitura |
+| Produto, peso, oferta e origem | `public.produto`, `produtos.produto_detalhe`, `public.fornecimento` (achado pelo vínculo `fornecimentos.fornecimento_oferta`), `public.endereco` do fornecedor | Leitura |
 
 O cancelamento antes da venda apaga a linha temporária, mas a consulta continua mostrando o pedido `CANCELADO`, a partir da auditoria.
 
