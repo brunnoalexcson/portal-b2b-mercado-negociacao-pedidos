@@ -5,7 +5,7 @@
 **Serviço:** `pedidos-service`
 **Responsável:** Daniel Junio
 **Especificação:** ESP-PED-001 v2.4
-**Código:** commit `9d38d52` da `main`
+**Código:** commit `7dfc1ea` da `main`
 **Data:** 07/12/2026
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos> (`services/pedidos-service` e `docs/pedidos`)
 
@@ -432,7 +432,7 @@ O schema é do grupo de Banco de Dados (repositório `zzMaverick/BDSD`, baseline
 | Auditoria, destino, frete, pendências e retrato do pedido para a API | `pedidos.audit_log`, em registros `ESTADO_*` (vale o mais recente) | Só leitura e inserção |
 | Endereço de destino | `public.endereco`, ligado ao comprador, tipo `ENTREGA` | Leitura e escrita |
 | Outbox, eventos processados, idempotência | `pedidos.outbox`, `pedidos.processed_events`, `pedidos.idempotency_keys` | Leitura e escrita |
-| Produto, peso, oferta, negociação, origem | `public.produto`, `produtos.produto_detalhe`, `public.fornecimento`, `public.processo_negociacao`, `public.endereco` do fornecedor | Leitura |
+| Produto, peso, oferta, negociação, origem | `public.produto`, `produtos.produto_detalhe`, `public.fornecimento` (achado pelo vínculo `fornecimentos.fornecimento_oferta`), `public.processo_negociacao`, `public.endereco` do fornecedor | Leitura |
 
 O cancelamento antes da venda apaga a linha temporária, mas a consulta continua mostrando o pedido `CANCELADO`, a partir da auditoria.
 
@@ -488,7 +488,7 @@ O workflow [`deploy-pedidos.yml`](https://github.com/brunnoalexcson/portal-b2b-m
 5. envio ao Amazon ECR;
 6. atualização da app1 pelo SSM, conferência de saúde e só então a app2.
 
-Última execução: `47866854692`, commit `9d38d52`, imagem `run-12-9d38d52`, com sucesso nas duas instâncias.
+Última execução: `47950651613`, commit `7dfc1ea`, imagem `run-13-7dfc1ea`, com sucesso nas duas instâncias.
 
 ### 12.2 Configuração
 
@@ -528,14 +528,14 @@ docker compose -f compose.demo.yml run --build --rm teste
 |---|---|---|
 | `test_aceitacao.py` | Os 39 critérios de aceitação, em memória, pelas portas | 51 |
 | `test_contratos_produtores.py` | Exemplos e schemas iguais aos dos produtores e consumidores | 7 |
-| `test_postgres_integracao.py` | Modelo do BDSD: venda, recusa, espera da oferta, prontidão, permissões, rollback da outbox, concorrência, peso, destino | 10 |
+| `test_postgres_integracao.py` | Modelo do BDSD: venda, recusa, espera da oferta, vínculo da oferta com a negociação, prontidão, permissões, rollback da outbox, concorrência, peso, destino | 11 |
 | `test_postgres_unidade.py` | Conversões do adaptador | 1 |
 | `test_kafka_seguranca.py` | Configuração de TLS e SASL, sem expor senha | 4 |
 | `test_regressoes_integracao.py` | Texto inválido na fila de erros, reconciliador com muitas pendências, limites da fila de erros | 5 |
 | `test_fluxo_real.py` | Fluxo da seção 7.4 com Redpanda, duas réplicas e gateway, mais fila de erros, métricas e prontidão | 1 |
 | `test_integracao_ux.py` | Cliente HTTP das telas de UX | 3 |
 
-Com os casos parametrizados, são **128 testes**, mais **46 testes Node** do cliente de UX, todos aprovados no deploy do commit `9d38d52`. A suíte roda dentro do pipeline: sem ela verde, nada vai para a AWS.
+Com os casos parametrizados, são **129 testes**, mais **46 testes Node** do cliente de UX, todos aprovados no deploy do commit `7dfc1ea`. A suíte roda dentro do pipeline: sem ela verde, nada vai para a AWS.
 
 ### 13.2 Avaliação do grupo de Teste e Qualidade
 
@@ -553,6 +553,7 @@ A dupla de QA avaliou o serviço em 30/11/2026. Encontrou um defeito (E-01: exem
 | `X-Correlation-Id` enviado | Devolvido | Devolvido |
 | 20 chamadas seguidas | Estável | 20 × 401; média 0,57 s; máximo 0,78 s |
 | Depois do deploy de `9d38d52` | 401 sem token | 401 |
+| Depois do deploy de `7dfc1ea` | `/health` 200; lista sem token 401 | 200; 401 |
 
 Não foi possível testar na AWS o fluxo autenticado nem um pedido completo: dependem de empresas e ofertas gravadas no banco por outros serviços (seção 17). `/health/ready` e `/metrics` não são expostos na borda.
 
@@ -612,6 +613,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 | 024 | Observabilidade com OpenTelemetry e X-Ray | Aceita |
 | 025 | Deploy com Trivy e atualização de uma instância por vez | Aceita |
 | 026 | Kafka com TLS e usuário e senha | Aceita |
+| 027 | Oferta da negociação achada pelo vínculo da migration 008 | Aceita |
 
 ### ADR-001: Um serviço dono do ciclo de vida do pedido
 
@@ -847,13 +849,22 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 - **Evidência:** `app/adaptadores/kafka.py`; `tests/test_kafka_seguranca.py`; issue #53. Commit `614a659`.
 - **Situação:** Aceita.
 
+### ADR-027: Oferta da negociação achada pelo vínculo da migration 008
+
+- **Contexto:** em 07/12 a Negociação passou a gravar cada oferta da negociação em `public.fornecimento`, com id gerado pelo banco (D59 da ESP-NEG-001), porque a mesma oferta pode estar em várias negociações. Os eventos continuam com o id da oferta. O Pedidos procurava a linha por esse id e não a achava.
+- **Decisão:** achar a linha pelo vínculo `fornecimentos.fornecimento_oferta` da migration 008 do BDSD (`oferta_id` e `negociacao_id`), que o `svc_pedidos` já pode ler, e gravar o id da linha em `pedidos.pedido_temporario.fornecimento_id`. O pedido, a API e os eventos continuam com o `fornecimentoId` do evento. Sem vínculo, vale a linha cujo id é o próprio `fornecimentoId`, e, se a 008 não estiver aplicada, só essa busca é feita.
+- **Alternativas:** a Negociação gravar a linha com o id da oferta (não cabe no modelo, em que a oferta se repete entre negociações); procurar por negociação, fornecedor e produto (ambíguo se o mesmo fornecedor tiver duas ofertas no lote).
+- **Consequências:** nenhuma mudança de contrato. O pedido só é criado quando a Negociação gravar o vínculo; até lá, a solicitação fica pendente e é reavaliada pelo reconciliador.
+- **Evidência:** `_fornecimento_da_negociacao` em `app/adaptadores/postgres.py`; teste `test_oferta_gravada_pela_negociacao_e_achada_pelo_vinculo`. Commit `7dfc1ea`.
+- **Situação:** Aceita.
+
 ---
 
 ## 15. Limitações conhecidas
 
 | Item | Motivo | Efeito |
 |---|---|---|
-| Fluxo completo não roda na AWS | Ninguém grava empresas (`public.empresa`); a Negociação grava as ofertas em `public.fornecimento` com um id diferente do que vai nos eventos (seção 17) | Na AWS nenhum pedido é criado; a venda sem empresa vai para a fila de erros após 3 tentativas |
+| Fluxo completo não roda na AWS | A sincronização do Identity para `public.empresa` ainda não está no ar, e ninguém grava o vínculo `fornecimentos.fornecimento_oferta` (seção 17) | Na AWS nenhum pedido é criado; a venda sem empresa vai para a fila de erros após 3 tentativas |
 | Cidade cortada em 100 caracteres em `public.endereco` | Tamanho da coluna do modelo | O nome completo fica na auditoria e aparece na API |
 | Sem prazo para informar o destino | Não definido pelo professor | Um pedido vendido pode ficar em `VENDA_CONCLUIDA` sem frete |
 | Sem limite de rodadas de frete | Decisão com a Logística (ADR-009) | Um pedido pode ficar muito tempo aguardando frete |
@@ -883,8 +894,8 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 
 | Grupo | Pendência | Efeito | Onde |
 |---|---|---|---|
-| Autenticação e Banco | Alguém gravar as empresas em `public.empresa` | Sem empresa, a venda não grava `public.pedido` | Matheus-Allvz/Identity-Service#40 |
-| Negociação e Pedidos | Combinar o id da oferta em `public.fornecimento`. Desde 07/12 (`a1b59d3`, D59 da Negociação) a Negociação grava a oferta lá, mas com id gerado pelo banco; os eventos trazem o id da oferta do Mercado, que fica em `negociacao.oferta_id` | Pedidos procura a oferta por esse id e não a encontra, então o pedido temporário fica pendente | Negociação: gravar a linha com o id do Mercado; ou Pedidos: procurar pela negociação |
+| Autenticação | Pôr no ar a sincronização que copia os tenants para `public.empresa` (decidida em 07/12; o Banco já deu o acesso nas migrations 015 e 016) | Sem empresa, a venda não grava `public.pedido` | Matheus-Allvz/Identity-Service#40 |
+| Negociação e Banco | Gravar o vínculo `fornecimentos.fornecimento_oferta` junto com a linha de `public.fornecimento` (hoje só o `svc_mercado` tem `INSERT` nele) | Sem o vínculo, o Pedidos não acha a oferta da negociação e o pedido temporário fica pendente | ADR-027; zzMaverick/BDSD#25 |
 | UX | Ligar as telas oficiais de pedidos à API | O portal mostra pedidos de exemplo | Guia em `docs/pedidos/integracao/ux.md` |
 | Infraestrutura | Certificado válido no endereço de integração | Aviso de segurança no navegador | — |
 | QA | Reteste integrado com os serviços reais | A aprovação atual usa eventos simulados dos parceiros | — |
@@ -942,3 +953,4 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 | `8b21047` | 06/12 | Observabilidade e deploy com Trivy |
 | `0036f70` e `e316db3` | 06/12 | Modelo do BDSD e peso de `produto_detalhe` |
 | `9d38d52` | 07/12 | Destino gravado em `public.endereco` |
+| `7dfc1ea` | 07/12 | Oferta da negociação achada pelo vínculo da migration 008 |
