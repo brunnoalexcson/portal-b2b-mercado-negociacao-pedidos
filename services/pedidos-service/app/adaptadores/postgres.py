@@ -1,4 +1,4 @@
-"""PedidosRepositorio real: psycopg 3, pool ≤ 5, role svc_pedidos, modelo do BDSD (baseline + migrations 005, 009 e 012).
+"""PedidosRepositorio real: psycopg 3, pool ≤ 5, role svc_pedidos, modelo do BDSD (baseline + migrations 005, 008, 009 e 012).
 
 Onde fica cada dado:
 - pedido com leilão aberto (sem comprador): pedidos.pedido_temporario. Na venda, vira public.pedido com o
@@ -7,6 +7,7 @@ Onde fica cada dado:
 - transições: pedidos.pedido_historico, que exige public.pedido. Antes da venda ficam no audit_log e são
   copiadas para o histórico na venda.
 - produto, oferta e negociação: leitura de public.produto, produtos.produto_detalhe (peso), public.fornecimento
+  (achado pelo vínculo fornecimentos.fornecimento_oferta da 008)
   e public.endereco.
 - o que não cabe nessas tabelas (destino, frete, pendências, snapshot do pedido para a API):
   pedidos.audit_log, que só aceita INSERT. O registro mais recente de cada chave vale; as ações internas
@@ -275,9 +276,31 @@ class PostgresRepositorio:
     def salvar_produto(self, produto):
         self._estado(ESTADO_PRODUTO, produto)
 
+    def _fornecimento_da_negociacao(self, oferta_id, negociacao_id=None):
+        """Id da linha de public.fornecimento da oferta: pelo vínculo fornecimentos.fornecimento_oferta (BDSD 008,
+        a Negociação grava a linha com id próprio) ou, sem vínculo, pelo próprio id do evento."""
+        if _uuid(oferta_id) is None:
+            return None
+        parametros = {"o": _uuid(oferta_id), "n": _uuid(negociacao_id) if negociacao_id else None}
+        # shortcut: sem a 008 ou sem o GRANT de leitura do vínculo, procura só pelo id; tirar quando a 008 for exigida.
+        if self._um("""SELECT CASE WHEN to_regclass('fornecimentos.fornecimento_oferta') IS NULL THEN false
+                       ELSE has_table_privilege('fornecimentos.fornecimento_oferta', 'SELECT') END AS ok""")["ok"]:
+            linha = self._um("""
+                SELECT f.id::text AS id FROM public.fornecimento f
+                LEFT JOIN fornecimentos.fornecimento_oferta v ON v.fornecimento_id = f.id
+                WHERE (v.oferta_id = %(o)s OR f.id = %(o)s) AND (%(n)s::uuid IS NULL OR f.negociacao_id = %(n)s::uuid)
+                ORDER BY f.id = %(o)s DESC LIMIT 1
+            """, parametros)
+        else:
+            linha = self._um("""SELECT f.id::text AS id FROM public.fornecimento f
+                                WHERE f.id = %(o)s AND (%(n)s::uuid IS NULL OR f.negociacao_id = %(n)s::uuid)""",
+                             parametros)
+        return linha["id"] if linha else None
+
     @traduzir
-    def obter_oferta(self, fornecimento_id):
-        if _uuid(fornecimento_id) is None:
+    def obter_oferta(self, fornecimento_id, negociacao_id=None):
+        linha_id = self._fornecimento_da_negociacao(fornecimento_id, negociacao_id)
+        if linha_id is None:
             return None
         linha = self._um("""
             SELECT f.fornecedor_id::text AS fornecedor_id, f.produto_id::text AS produto_id, p.unidade_medida,
@@ -290,7 +313,7 @@ class PostgresRepositorio:
                 ORDER BY principal DESC NULLS LAST, id LIMIT 1
             ) e ON true
             WHERE f.id = %s
-        """, (_uuid(fornecimento_id),))
+        """, (linha_id,))
         if linha is None:
             return None
         projetado = self._ultimo((ESTADO_OFERTA,), "detalhe->>'fornecimentoId' = %s", (fornecimento_id,))
@@ -409,7 +432,10 @@ class PostgresRepositorio:
             INSERT INTO pedidos.pedido_temporario (id, negociacao_id, fornecimento_id, quantidade, status,
               reserva_situacao, correlation_id, criado_em, atualizado_em)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-        """, (pedido["pedidoId"], pedido["negociacaoId"], pedido["fornecimentoId"], int(pedido["quantidade"]),
+        """, (pedido["pedidoId"], pedido["negociacaoId"],
+              # A coluna aponta para public.fornecimento; o pedido e os eventos guardam o id da oferta.
+              self._fornecimento_da_negociacao(pedido["fornecimentoId"], pedido["negociacaoId"]),
+              int(pedido["quantidade"]),
               pedido["status"], pedido["reservaSituacao"], pedido["correlationId"], pedido["criadoEm"],
               pedido["atualizadoEm"]))
         self._gravar_estado_pedido(pedido)

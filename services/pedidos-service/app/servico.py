@@ -260,7 +260,7 @@ class Servico:
         if self.repo.obter_negociacao_encerrada(s["negociacaoId"]):
             return "DESCARTADA"
         produto = self.repo.obter_produto(s["produtoId"])
-        oferta = self.repo.obter_oferta(s["fornecimentoId"])
+        oferta = self.repo.obter_oferta(s["fornecimentoId"], s["negociacaoId"])
         if dominio.diverge(s, produto, oferta):
             return "DIVERGENTE"
         causa = dominio.causa_pendencia(produto, oferta)

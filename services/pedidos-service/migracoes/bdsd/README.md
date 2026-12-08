@@ -7,6 +7,7 @@ Cópia dos arquivos do repositório do grupo de Banco ([zzMaverick/BDSD](https:/
 | `01_estrutura.sql` | baseline DR-BD-002 (`01_estrutura.sql`) |
 | `02_permissoes_svc_pedidos.sql` | nosso; espelha o `01_roles_e_permissoes.sql` do kit para `svc_pedidos` |
 | `migrations/005_pedidos.sql` | BDSD `migrations/005_pedidos.sql` |
+| `migrations/008_fornecimentos.sql` | BDSD `migrations/008_fornecimentos.sql` (vínculo oferta → fornecimento da negociação) |
 | `migrations/009_pedido_temporario.sql` | BDSD `migrations/009_pedido_temporario.sql` |
 | `migrations/012_produto_detalhe.sql` | BDSD `migrations/012_produto_detalhe.sql` (peso unitário) |
 

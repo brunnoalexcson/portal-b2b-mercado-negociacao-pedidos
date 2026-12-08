@@ -92,7 +92,7 @@ class Repositorio:
         if atual is None or produto["timestamp"] > atual["timestamp"]:
             self.produtos[produto["produtoId"]] = copy.deepcopy(produto)
 
-    def obter_oferta(self, fornecimento_id):
+    def obter_oferta(self, fornecimento_id, negociacao_id=None):
         return copy.deepcopy(self.ofertas.get(fornecimento_id))
 
     def salvar_oferta(self, oferta):

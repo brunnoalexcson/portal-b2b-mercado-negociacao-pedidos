@@ -12,7 +12,7 @@ A API de listagem inclui `produtoNome`, preservando o nome gravado no pedido. O 
 | Validação de eventos e montagem das saídas | `app/contratos.py` |
 | Rotas, JWT e erros RFC 7807 | `app/http.py` |
 | Postgres, Kafka (outbox, consumidor e DLT) e JWKS | `app/adaptadores/` |
-| Cópia do banco do BDSD para demo e CI (baseline e migrations 005, 009 e 012) | `migracoes/bdsd/` |
+| Cópia do banco do BDSD para demo e CI (baseline e migrations 005, 008, 009 e 012) | `migracoes/bdsd/` |
 
 ## Testes de aceitação
 
@@ -161,7 +161,7 @@ O schema é o do [BDSD](https://github.com/zzMaverick/BDSD) (baseline DR-BD-002 
 | Pedido vendido | `public.pedido`, com o mesmo id do temporário, que é apagado na venda |
 | Status corrente | `public.pedido.status` (antes da venda, `pedido_temporario.status`) |
 | Transições | `pedidos.pedido_historico`; as anteriores à venda ficam no `audit_log` e são copiadas na venda |
-| Produto, peso, oferta, negociação e origem | leitura de `public.produto`, `produtos.produto_detalhe`, `public.fornecimento` e do endereço do fornecedor em `public.endereco` |
+| Produto, peso, oferta, negociação e origem | leitura de `public.produto`, `produtos.produto_detalhe`, `public.fornecimento` (achado pelo vínculo `fornecimentos.fornecimento_oferta`, porque a Negociação grava a linha com id próprio) e do endereço do fornecedor em `public.endereco` |
 | Destino, frete, pendências e o retrato do pedido para a API | `pedidos.audit_log` (só `INSERT`), em ações `ESTADO_*`; o registro mais recente vale |
 | Outbox, eventos processados e idempotência HTTP | `pedidos.outbox`, `pedidos.processed_events`, `pedidos.idempotency_keys` |
 
