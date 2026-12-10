@@ -8,7 +8,7 @@ Implementação da [ESP-NEG-001](../../docs/negociacao/requisitos.md). Esta vers
 - `app/contratos.py`: validação dos corpos HTTP e dos eventos consumidos e montagem dos publicados. `app/http.py`: rotas, JWT, RFC 7807, correlação e métricas. `app/documentacao.py`: textos, esquemas e exemplos do `/docs`.
 - `app/main.py`: `create_app`, `executar_prazos` e `criar_app_real`.
 - `app/adaptadores/`: PostgreSQL (psycopg 3, pool ≤ 5), Kafka (outbox, publicador, consumidor, DLT) e JWKS.
-- Banco: segue a resposta do grupo de Banco na [zzMaverick/BDSD#13](https://github.com/zzMaverick/BDSD/issues/13). Cada negociação é uma linha em `public.processo_negociacao` e em `public.negociacao_detalhe`; lances e propostas ficam em `public.negociacao_lance` e `public.negociacao_proposta` ([`demo/006_negociacao.sql`](demo/006_negociacao.sql), cópia da migração do Banco). A oferta da venda direta e cada item do lote do leilão são linhas de `public.fornecimento` da negociação. Melhor lance, totais, preços e vez são calculados na leitura. O resto fica no schema `negociacao` ([`demo/negociacao_schema.sql`](demo/negociacao_schema.sql), enviado ao Banco para revisão). O serviço não cria tabelas.
+- Banco: segue a resposta do grupo de Banco na [zzMaverick/BDSD#13](https://github.com/zzMaverick/BDSD/issues/13). Cada negociação é uma linha em `public.processo_negociacao` e em `public.negociacao_detalhe`; lances e propostas ficam em `public.negociacao_lance` e `public.negociacao_proposta` ([`demo/006_negociacao.sql`](demo/006_negociacao.sql), cópia da migração do Banco). A oferta da venda direta e cada item do lote do leilão são linhas de `public.fornecimento` da negociação, cada uma ligada à oferta do Fornecimento em `fornecimentos.fornecimento_oferta` (migração `008_fornecimentos.sql` do Banco; a demo usa a cópia de `services/pedidos-service/migracoes/bdsd/migrations/`). Melhor lance, totais, preços e vez são calculados na leitura. O resto fica no schema `negociacao` ([`demo/negociacao_schema.sql`](demo/negociacao_schema.sql), aplicado pelo Banco na migração 014). O serviço não cria tabelas.
 - `validacao/`: teste integrado com o kit e validação operacional de 26 a 29/11, no modelo antigo (schema `negociacao`). Fica como registro e não roda mais sem mudar o banco do kit.
 
 ## Testes
@@ -205,6 +205,6 @@ O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DAT
 | `KAFKA_SASL_PASSWORD` | Obrigatória com `SASL_SSL` ou `SASL_PLAINTEXT`; sem ela, o container não sobe (não aparece em logs nem em mensagens de erro) |
 | `KAFKA_SSL_CAFILE` | Sem ela, com `SSL` ou `SASL_SSL`, usa os certificados do sistema; no kit, `/etc/portal-certs/ca.crt` |
 
-O container não cria tabelas: quem as cria no RDS é o grupo de Banco. Enquanto alguma das 8 tabelas não existe, ou o usuário não tem acesso a ela, `/health/ready` responde 503.
+O container não cria tabelas: quem as cria no RDS é o grupo de Banco. Enquanto alguma das 11 tabelas não existe, ou o usuário não tem acesso a ela, `/health/ready` responde 503.
 
 O tópico `pedido_temporario_solicitado` ainda não está entre os oficiais do kit: até a Infra criá-lo, a abertura das negociações não chega ao Pedidos.
