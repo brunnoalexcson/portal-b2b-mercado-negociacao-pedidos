@@ -1647,7 +1647,7 @@ Respostas fora do catálogo: rota inexistente (404) e método não permitido (40
 | RNF-04 | Manutenibilidade — modularidade | Dependências permitidas e estado só nas portas. | Nenhum import fora do §5 nos módulos de domínio; duas aplicações de `create_app` com repositórios diferentes não compartilham negociações. | CA-54 |
 | RNF-05 | Confiabilidade — idempotência do consumidor | Reentrega não repete efeito, com o serviço real. | 5 entregas do mesmo `pedido_atualizado` `RECUSADA` no Redpanda → 1 `negociacao_fechada` e 1 linha em `processed_events`. | CA-55 |
 | RNF-06 | Confiabilidade — concorrência | Lances serializados com duas réplicas. | 50 lances concorrentes, com valores distintos de 2550.00 a 2599.00, enviados às duas réplicas pelo gateway → sequências aceitas 1..n sem buracos, cada lance aceito maior que o anterior, melhor lance = maior valor aceito, 0 respostas 5xx. | CA-56 |
-| RNF-07 | Confiabilidade — prazos | Encerramento único e pontual com duas réplicas. | Com as duas réplicas e o agendador ativo, 1 leilão com `dataFim` em T → exatamente 1 `negociacao_fechada`, publicada em até 2 s após T; após reiniciar as réplicas paradas desde antes de T, o encerramento ocorre em até 5 s após a subida. | CA-57 |
+| RNF-07 | Confiabilidade — prazos | Encerramento único e pontual com duas réplicas. | Com as duas réplicas e o agendador ativo, 1 leilão com `dataFim` em T → exatamente 1 `negociacao_fechada`, publicada em até 2 s após T; com as réplicas paradas desde antes de T e religadas depois, o encerramento ocorre em até 5 s depois que `GET /health/ready` volta a responder 200 pelo gateway (o tempo de subir os containers não conta). | CA-57 |
 | RNF-08 | Eficiência de desempenho | Latência no kit, via gateway, duas réplicas. | Escrita de lance p95 ≤ 1000 ms com 20 usuários simultâneos por 2 min; leitura (API-04, API-05, API-06) p95 ≤ 500 ms com 200 usuários simultâneos por 2 min, após 30 s de aquecimento; respostas 5xx < 1%. | CA-58 |
 | RNF-09 | Segurança — controle de acesso | RBAC por escopo. | 100% das chamadas às rotas de negócio com token `CARRIER` ou `TENANT_ADMIN`, e de lance com `SUPPLIER`, → 403 `ACESSO_NEGADO`, sem mudança de estado. | CA-41, CA-17 |
 | RNF-10 | Confiabilidade — publicação durável | Outbox com mesmo `eventId`. | Publicador interrompido antes da confirmação → após a retomada por outra réplica, toda cópia publicada tem o `eventId` gravado na outbox; 0 eventos perdidos. | CA-59 |
@@ -1702,7 +1702,7 @@ Cenário: Encerramento com duas réplicas (integração)
   Então em até 2 s após T há exatamente 1 mensagem em "negociacao_fechada" para ele
   Dado outro leilão com dataFim T2 e as duas réplicas paradas antes de T2
   Quando as réplicas sobem depois de T2
-  Então em até 5 s há exatamente 1 mensagem em "negociacao_fechada" para ele
+  Então em até 5 s depois que GET /health/ready volta a responder 200 pelo gateway há exatamente 1 mensagem em "negociacao_fechada" para ele
 
 # CA-58
 Cenário: Carga (integração, k6)
@@ -1896,4 +1896,4 @@ Pré-conferência do autor antes do gate G1; o QA confirma ou desmarca cada item
 | 1.10 | 2026-12-05 | Caio Almeida Oliveira | Quantidade inteira, como no Mercado (D54): §4, validação dos eventos (§7.3), exemplos e critérios de aceitação com quantidades inteiras, colunas `INT` nas tabelas da BDSD#13 (§6.1), PR-05 e PR-09 revistas; schemas de `leilao_iniciado`, `modo_negociacao_definido`, `negociacao_fechada` e `pedido_temporario_solicitado` com quantidade `integer`. |
 | 1.11 | 2026-12-07 | Caio Almeida Oliveira | Modelo do grupo de Banco da BDSD#13 (D55 a D58): só `processo_negociacao` e as 3 tabelas da migração `006_negociacao.sql` no `public`, atributos calculados na leitura e schema `negociacao` para o resto (§6.1); `criadoEm` e `encerradoEm` em `data_inicio` e `data_fim`; erro `REFERENCIA_INEXISTENTE` (§10); empresas e demandas fixas na demonstração; INT-NEG-06 atualizada. |
 | 1.12 | 2026-12-07 | Caio Almeida Oliveira | Oferta da direta e itens do leilão em `public.fornecimento`, com o id do Mercado em `oferta_id` no schema `negociacao` (D59, §6.1). |
-| 1.13 | 2026-12-09 | Caio Almeida Oliveira | Vínculo `fornecimentos.fornecimento_oferta` gravado com cada `public.fornecimento` e conferido pela prontidão (D60, §5, §6.1); INT-NEG-06 atualizada; RNF-11 e CA-60 medem só as permissões que o serviço usa, e as do RDS ficam com o Banco e a Infra. |
+| 1.13 | 2026-12-09 | Caio Almeida Oliveira | Vínculo `fornecimentos.fornecimento_oferta` gravado com cada `public.fornecimento` e conferido pela prontidão (D60, §5, §6.1); INT-NEG-06 atualizada; RNF-11 e CA-60 medem só as permissões que o serviço usa, e as do RDS ficam com o Banco e a Infra; RNF-07 e CA-57 contam a retomada a partir de `/health/ready` 200, não do comando de subida. |
