@@ -474,7 +474,7 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 | Item | Efeito |
 |---|---|
 | Sem usuários e empresas (`public.empresa`) no ambiente novo da AWS | O fluxo autenticado de ponta a ponta não roda na AWS; foi demonstrado no compose local |
-| Schemas `mercado` e `negociacao` provisórios | Parte dos dados repete o `public` até as migrations que o grupo de Banco vai fazer |
+| Schemas `mercado` e `negociacao` provisórios | Parte dos dados repete o `public`. No `mercado`, até as migrations que o grupo de Banco vai fazer (BDSD#12); no `negociacao`, a Negociação enxuga depois da apresentação e o Banco aplica a migração (BDSD#13) |
 | Id da oferta diferente no `public.fornecimento` e nos eventos | A Negociação grava a ligação entre os dois ids em `fornecimentos.fornecimento_oferta` (D60); o `INSERT` nessa tabela para o `svc_negociacao` veio na migração 019 do Banco, em 10/12 |
 | Dois critérios de tempo da Negociação abertos | Fechamento do leilão e p95 de leitura acima do limite no ambiente do QA |
 | Teste de carga não executado na AWS | Sem medida de desempenho com muitos usuários no ambiente real |
@@ -500,7 +500,7 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 | Grupo | Pendência | Afeta |
 |---|---|---|
 | Autenticação e Banco | Gravar as empresas em `public.empresa` e ter usuários no ambiente da AWS | Os três (issue #55 e Identity-Service#40) |
-| Banco de Dados | Migrations que enxugam os schemas provisórios `mercado` e `negociacao` | Mercado e Negociação (BDSD#12 e BDSD#13) |
+| Banco de Dados | Migrations que enxugam o schema provisório `mercado` | Mercado (BDSD#12) |
 | Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Mercado |
 | UX | Ligar as telas à API real dos três serviços | Os três |
 | QA | Reteste sobre as versões atuais das especificações | Os três |
@@ -524,4 +524,4 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 |---|---|---|
 | 1.0 | 07/12/2026 | Primeira versão do relatório do grupo, consolidando os três serviços |
 | 1.1 | 09/12/2026 | Ligação entre o `public.fornecimento` e a oferta gravada pela Negociação (D60) |
-| 1.2 | 10/12/2026 | Negociação: testes de 10/12, parecer do QA pelo relatório final de 07/12 e `INSERT` do vínculo aplicado pelo Banco |
+| 1.2 | 10/12/2026 | Negociação: testes de 10/12, parecer do QA pelo relatório final de 07/12 e `INSERT` do vínculo aplicado pelo Banco; enxugar o schema `negociacao` passa a ser tarefa da Negociação (§14 e §16) |

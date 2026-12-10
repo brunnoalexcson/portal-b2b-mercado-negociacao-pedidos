@@ -67,5 +67,8 @@ Não consome eventos do Fornecimento, da Demanda nem do Identity. A autenticaç�
 | Grupo | Pendência |
 |---|---|
 | Banco de Dados e Autenticação | Empresas em `public.empresa`: o Identity não vai gravá-las ([zzMaverick/BDSD#27](https://github.com/zzMaverick/BDSD/issues/27)) e o evento `empresa_atualizada` ainda está desligado na AWS ([#58](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/58)); a tabela ainda não tem dono. Sem a empresa, lance e proposta respondem 422 `REFERENCIA_INEXISTENTE` |
-| Banco de Dados | Enxugar o schema `negociacao` (migração 014, provisória), que repete dados do `public` ([zzMaverick/BDSD#13](https://github.com/zzMaverick/BDSD/issues/13)) |
 | QA | Revisar a versão atual da ESP-NEG-001 (v1.14) no gate G1 ([QA#4](https://github.com/AmandaBfa/AED---Processo-e-Artefato-SD-/issues/4)) e retestar o CA-60 ([#57](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/57)) |
+
+## Pendências da Negociação
+
+- Enxugar o schema `negociacao` (migração 014, provisória): `negociacao.negociacao` e `negociacao.oferta_leilao` repetem comprador, oferta, pedido e reserva, que já estão no `public`. Fica com a Negociação depois da apresentação, combinado na [zzMaverick/BDSD#13](https://github.com/zzMaverick/BDSD/issues/13); o grupo de Banco aplica a migração. Antes, conferir coluna por coluna: `oferta_id`, `pedido_id` e o `comprador_id` da direta não têm equivalente no `public` (resposta de 07/12 na mesma issue).
