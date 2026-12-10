@@ -4,7 +4,7 @@
 **Sistema:** Portal B2B Distribuído (disciplina de Sistemas Distribuídos, 2026)  
 **Serviços:** `mercado-service` (8105), `negociacao-service` (8106) e `pedidos-service` (8107)  
 **Integrantes:** Brunno Alexcson (Mercado), Caio Almeida Oliveira (Negociação/Leilão), Daniel Junio (Pedidos)  
-**Especificações:** ESP-MRC-001 v0.20, ESP-NEG-001 v1.14, ESP-PED-001 v2.4  
+**Especificações:** ESP-MRC-001 v0.21, ESP-NEG-001 v1.14, ESP-PED-001 v2.4  
 **Data:** 07/12/2026  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos>
 

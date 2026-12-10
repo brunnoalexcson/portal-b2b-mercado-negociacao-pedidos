@@ -37,7 +37,9 @@ ERROS = {
     "CONFLITO_DE_INTERESSE": (403, "Acesso negado", "A empresa não pode negociar com uma oferta própria."),
     "OFERTA_DE_OUTRA_EMPRESA": (403, "Acesso negado", "A oferta pertence a outra empresa."),
     "PRODUTO_NAO_ENCONTRADO": (404, "Não encontrado", "Produto não encontrado."),
-    "DEMANDA_NAO_ENCONTRADA": (404, "Não encontrado", "Demanda não encontrada."),
+    "DEMANDA_NAO_ENCONTRADA": (404, "Não encontrado",
+                               "Demanda não encontrada. Se ela acabou de ser criada, tente de novo em alguns "
+                               "segundos: o Mercado recebe as demandas por evento."),
     "NEGOCIACAO_NAO_ENCONTRADA": (404, "Não encontrado", "Negociação não encontrada."),
     "SUGESTAO_NAO_ENCONTRADA": (404, "Não encontrado", "Sugestão de leilão não encontrada."),
     "ACEITE_NAO_ENCONTRADO": (404, "Não encontrado", "Aceite não encontrado."),
@@ -48,7 +50,9 @@ ERROS = {
     "FORNECEDOR_EM_LEILAO": (409, "Conflito", "A empresa já tem um leilão aberto deste produto."),
     "IDEMPOTENCIA_CONFLITO": (409, "Conflito", "A chave de idempotência já foi usada com outro corpo."),
     "VALIDACAO_INVALIDA": (422, "Entrada inválida", "Os dados da requisição são inválidos."),
-    "OFERTA_INDISPONIVEL": (422, "Entrada inválida", "A oferta não existe ou está com preço ou quantidade zerados."),
+    "OFERTA_INDISPONIVEL": (422, "Entrada inválida",
+                            "A oferta não existe, ainda não chegou ao Mercado (tente de novo em alguns segundos) "
+                            "ou está com preço ou quantidade zerados."),
     "PRODUTO_DIFERENTE": (422, "Entrada inválida", "A oferta ou a demanda é de outro produto."),
     "PRECO_ACIMA_DO_MAXIMO": (422, "Entrada inválida", "O preço da oferta é maior que o preço máximo da demanda."),
     "QUANTIDADE_ACIMA_DO_SALDO": (422, "Entrada inválida", "A quantidade é maior que o saldo negociável da demanda."),

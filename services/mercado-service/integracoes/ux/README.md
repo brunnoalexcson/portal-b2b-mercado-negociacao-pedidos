@@ -43,6 +43,7 @@ Regras para as telas:
 - **`Idempotency-Key`:** de 1 a 128 caracteres de `[A-Za-z0-9._-]`. Repetir a chave com o mesmo corpo devolve a mesma resposta; com outro corpo, 409 `IDEMPOTENCIA_CONFLITO`.
 - **Erros:** vêm em RFC 7807 (`application/problem+json`), com `codigo` e `detail` prontos para mostrar.
 - **`apta`:** a API devolve só `true` ou `false`. O motivo de "não apta" que a tela mostra é calculado no portal.
+- **Dado recém-criado:** o Mercado recebe produtos, ofertas e demandas por evento, em poucos segundos. Logo depois de criar uma demanda ou oferta, a API pode responder `404 DEMANDA_NAO_ENCONTRADA` ou `422 OFERTA_INDISPONIVEL`. Nesses dois casos, repita a chamada algumas vezes (por exemplo, 3 vezes com 1 s de pausa) antes de mostrar o erro (ESP-MRC-001, §7.3).
 
 O cliente cobre só o que vem do Mercado. A tela do Mercado no portal também usa três dados que vêm de outros serviços, e que hoje estão fixos no `mercado.js`. Eles precisam vir das APIs certas para a tela deixar de ser simulação:
 

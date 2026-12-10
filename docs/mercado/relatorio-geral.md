@@ -4,7 +4,7 @@
 **Sistema:** Portal B2B Distribuído (disciplina de Sistemas Distribuídos, 2026)  
 **Serviço:** `mercado-service` (matching engine)  
 **Responsável:** Brunno Alexcson  
-**Especificação:** ESP-MRC-001 v0.20  
+**Especificação:** ESP-MRC-001 v0.21  
 **Código:** commit `b72f304` da `main` (último commit do Mercado; a `main` atual não mudou nenhum arquivo do serviço depois dele)  
 **Data:** 07/12/2026  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos> (`services/mercado-service` e `docs/mercado`)
@@ -920,7 +920,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 
 ## 18. Referências
 
-- ESP-MRC-001 v0.20: [`docs/mercado/requisitos.md`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/blob/main/docs/mercado/requisitos.md)
+- ESP-MRC-001 v0.21: [`docs/mercado/requisitos.md`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/blob/main/docs/mercado/requisitos.md)
 - Contratos de eventos: [`docs/mercado/contratos/`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/tree/main/docs/mercado/contratos)
 - README do serviço: [`services/mercado-service/README.md`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/blob/main/services/mercado-service/README.md)
 - Especificações parceiras: ESP-NEG-001 (Negociação), ESP-PED-001 (Pedidos), ESP-FRN-001 e ESP-PRD-001 (Fornecimento e Produtos)
@@ -962,6 +962,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 | 0.14 a 0.16 | 30/11 a 02/12/2026 | Gate G1 do QA; observabilidade; pendências com Infra e Banco |
 | 0.17 a 0.19 | 05/12/2026 | Kafka seguro; quantidades inteiras e UUID; leitura opcional do `public` |
 | 0.20 | 06/12/2026 | Deploy com Trivy e *rolling update* |
+| 0.21 | 10/12/2026 | Mensagens de 404/422 e nota de propagação por evento (issue #62 do QA) |
 
 | Commit | Data | Mudança no código |
 |---|---|---|

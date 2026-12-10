@@ -5,11 +5,11 @@
 | Campo | Valor |
 |---|---|
 | Identificador | ESP-MRC-001 |
-| Versão | 0.20 |
+| Versão | 0.21 |
 | Status | Em revisão (aguarda o gate G1 do QA) |
 | Serviço / Bounded context | `mercado-service` (microsserviço 5 do Portal B2B Distribuído): Mercado / Matching Engine. Porta `8105`, rotas `/api/v1/mercado`, schema PostgreSQL `mercado`, role `svc_mercado` |
 | Autores (PO / Dev / QA) | PO e Dev: Brunno Alexcson (grupo Mercado, Negociação/Leilão e Pedidos). QA: Grupo de Teste e Qualidade (revisão no gate G1) |
-| Data | 2026-12-06 |
+| Data | 2026-12-10 |
 | Documentos relacionados | Diagrama "Arquitetura do Portal B2B Distribuído" (bloco 5); ESP-PED-001 v2.3 (`docs/pedidos/requisitos.md`); ESP-NEG-001 v1.7 (`docs/negociacao/requisitos.md`); contratos de eventos em `docs/mercado/contratos/`; kit de Infraestrutura (`CONTRACTS.md`, `ORIENTACOES-ARQUITETURA-GRUPOS.md`); contrato de eventos v2.5 do Fornecimento; contratos do grupo de Compra e Demanda (`comum/contratos/`); Identity-Service; modelo ERS-LLM v1.2 do QA |
 
 ## 1. Diretivas para a LLM geradora
@@ -653,6 +653,8 @@ Envelope (kit, `CONTRACTS.md`): `eventId`, `eventType` (igual ao tópico), `even
 | `demanda_recorrente_gerada` | `demanda-service` | `demandaId` ou `ocorrenciaId` (qualquer uma) | RF-03 | `mercado.dlt` (RN-32) |
 | `demanda_cancelada` | `demanda-service` | `demandaId` | RF-04 | `mercado.dlt` (RN-32) |
 | `negociacao_fechada` | `negociacao-service` | `negociacaoId` | RF-11 | `mercado.dlt` (RN-32) |
+
+**Propagação (consistência eventual).** Produtos, ofertas e demandas criados ou alterados nos serviços de origem só passam a valer no Mercado depois que o evento correspondente é consumido, normalmente em poucos segundos (o QA observou menos de 3 s na AWS, issue #62). Até lá, a API do Mercado responde como se o dado não existisse: `404 DEMANDA_NAO_ENCONTRADA` para a demanda e `422 OFERTA_INDISPONIVEL` para a oferta, com o `detail` indicando que pode ser só espera (§10). O Mercado não consulta os serviços de origem durante a requisição (sem chamada síncrona entre serviços). Quem chama a API logo depois de criar o dado, como o portal, deve repetir a chamada algumas vezes com uma pausa curta antes de mostrar o erro.
 
 Validação comum (falha → inválida): mensagem não é objeto; falta algum dos oito campos do envelope ou há campo além deles; `eventId` não é string não vazia; `eventType` diferente do tópico; `eventVersion` diferente de `"1.0"`; `source` diferente do produtor da tabela; `correlationId` fora de 1–128 caracteres de `[A-Za-z0-9._-]`; `timestamp` não é instante com fuso; `payload` não é objeto; campo obrigatório do payload ausente, com tipo errado ou fora do domínio do schema; string obrigatória vazia ou só com espaços; valor com mais de 2 casas; quantidade que não é inteira; quantidade acima de `2147483647` ou valor acima de `99999999999999.99`. Validação de unidade na RN-03. `produtoId`, `fornecimentoId`, `fornecedorId`, `compradorId`, `demandaId` e `ocorrenciaId` são UUID, também quando opcionais (`produtoId` e `fornecedorId` do `estoque_atualizado`; `compradorId` e `demandaId` do `negociacao_fechada`); outro formato → inválida (DG-71). Campos adicionais do Fornecimento, como `grupoId` no `fornecimento_criado`, são aceitos e ignorados (DG-54). Estas regras não estão nos schemas e são aplicadas pelo código além deles: string obrigatória só com espaços, valor com mais de 2 casas decimais e unidade (RN-03). Nos schemas, os IDs têm `format: uuid`, que nem todo validador confere; o código confere sempre.
 
@@ -1800,7 +1802,7 @@ Formato único de erro (`Content-Type: application/problem+json`), igual ao da E
 | CONFLITO_DE_INTERESSE | 403 | Acesso negado | A empresa não pode negociar com uma oferta própria. | RN-14. |
 | OFERTA_DE_OUTRA_EMPRESA | 403 | Acesso negado | A oferta pertence a outra empresa. | RN-17. |
 | PRODUTO_NAO_ENCONTRADO | 404 | Não encontrado | Produto não encontrado. | RN-06. |
-| DEMANDA_NAO_ENCONTRADA | 404 | Não encontrado | Demanda não encontrada. | RN-13. |
+| DEMANDA_NAO_ENCONTRADA | 404 | Não encontrado | Demanda não encontrada. Se ela acabou de ser criada, tente de novo em alguns segundos: o Mercado recebe as demandas por evento. | RN-13; propagação no §7.3. |
 | NEGOCIACAO_NAO_ENCONTRADA | 404 | Não encontrado | Negociação não encontrada. | RN-12. |
 | SUGESTAO_NAO_ENCONTRADA | 404 | Não encontrado | Sugestão de leilão não encontrada. | `sugestaoId` inexistente. |
 | ACEITE_NAO_ENCONTRADO | 404 | Não encontrado | Aceite não encontrado. | RN-19. |
@@ -1811,7 +1813,7 @@ Formato único de erro (`Content-Type: application/problem+json`), igual ao da E
 | FORNECEDOR_EM_LEILAO | 409 | Conflito | A empresa já tem um leilão aberto deste produto. | RN-17. |
 | IDEMPOTENCIA_CONFLITO | 409 | Conflito | A chave de idempotência já foi usada com outro corpo. | RN-30. |
 | VALIDACAO_INVALIDA | 422 | Entrada inválida | Os dados da requisição são inválidos. | Corpo, ID na URL, query, `Idempotency-Key` ou paginação fora do contrato (§7.1, §7.2); `valorItem` da direta fora do intervalo (RN-14). |
-| OFERTA_INDISPONIVEL | 422 | Entrada inválida | A oferta não existe ou está com preço ou quantidade zerados. | RN-14, RN-17. |
+| OFERTA_INDISPONIVEL | 422 | Entrada inválida | A oferta não existe, ainda não chegou ao Mercado (tente de novo em alguns segundos) ou está com preço ou quantidade zerados. | RN-14, RN-17; propagação no §7.3. |
 | PRODUTO_DIFERENTE | 422 | Entrada inválida | A oferta ou a demanda é de outro produto. | RN-14, RN-17, API-05. |
 | PRECO_ACIMA_DO_MAXIMO | 422 | Entrada inválida | O preço da oferta é maior que o preço máximo da demanda. | RN-14. |
 | QUANTIDADE_ACIMA_DO_SALDO | 422 | Entrada inválida | A quantidade é maior que o saldo negociável da demanda. | RN-14, RN-15. |
@@ -2089,3 +2091,4 @@ Pré-conferência do autor antes do gate G1; o QA confirma ou desmarca cada item
 | 0.18 | 2026-12-05 | Brunno Alexcson | DG-71, para seguir o modelo do `public` do BDSD: quantidades inteiras até `2147483647` na API, no consumo e na saída (glossário, §7.2, §7.3, §7.4, RN-05, RN-15, RN-17, exemplos e massa de teste do §8.0); IDs de negócio e `tenant_id` em UUID, comparados e publicados em minúsculas (glossário, §6.1, §7.1, §7.2, §7.3, §7.4 e §13.1), no lugar da DG-55. CA-27, CA-28 e CA-36 passam a usar quantidades inteiras; na CA-32, a quantidade fracionada dá `422`, e o `valorItem` fora do intervalo é provado com preço alto. Schemas e exemplos de `docs/mercado/contratos/` com `format: uuid` e quantidades `integer`. Nenhuma tabela do Mercado muda. |
 | 0.19 | 2026-12-05 | Brunno Alexcson | DG-72: com `MERCADO_BDSD_HIBRIDO=1`, produtos e ofertas lidos do `public` do BDSD (§5, §5.1 e prontidão); INT-MRC-06 atualizada (BDSD#4 fechada e substituída pela #12). Contratos, rotas e regras de negócio não mudam. |
 | 0.20 | 2026-12-06 | Brunno Alexcson | Deploy (§5) no modelo atual do kit: varredura do Trivy (RNF-26) e rolling update `app1` → `app2` (RFI-15), mantendo o job de testes antes do build; o Dockerfile aplica as atualizações de segurança da imagem base. Regras, rotas e contratos não mudam. |
+| 0.21 | 2026-12-10 | Brunno Alexcson | Issue #62 (QA): nota de propagação por evento no §7.3 e `detail` de `DEMANDA_NAO_ENCONTRADA` e `OFERTA_INDISPONIVEL` (§10) indicando que pode ser só espera. Códigos, status, regras, rotas e contratos não mudam. |

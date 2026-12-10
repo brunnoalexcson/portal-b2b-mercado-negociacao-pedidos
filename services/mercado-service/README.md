@@ -1,6 +1,6 @@
 # Mercado (Matching Engine) do Portal B2B
 
-Implementação da [ESP-MRC-001 v0.20](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas (ou lê produtos e ofertas do `public` do Banco, com `MERCADO_BDSD_HIBRIDO=1`), calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
+Implementação da [ESP-MRC-001 v0.21](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas (ou lê produtos e ofertas do `public` do Banco, com `MERCADO_BDSD_HIBRIDO=1`), calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
 
 ## Estrutura
 
