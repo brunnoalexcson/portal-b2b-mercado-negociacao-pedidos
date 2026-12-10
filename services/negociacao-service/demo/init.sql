@@ -1,11 +1,16 @@
 -- Role e senha exclusivas do ambiente de demonstração.
 CREATE ROLE svc_negociacao LOGIN PASSWORD 'negociacao_demo_app';
 
--- As mesmas permissões que a role tem no RDS: o kit da Infra dá SELECT, INSERT, UPDATE e DELETE nas tabelas
--- do public a todos os svc_*, e o schema negociacao dá USAGE e as mesmas operações nas tabelas dele.
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO svc_negociacao;
+-- Só as tabelas que o serviço usa: no RDS o kit da Infra dá DML em todo o public, e essa permissão é do Banco e da Infra.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.processo_negociacao, public.negociacao_detalhe, public.negociacao_lance,
+    public.negociacao_proposta, public.fornecimento TO svc_negociacao;
+-- A demanda é lida na abertura: fora de public.demanda, demanda_id fica nulo.
+GRANT SELECT ON public.demanda TO svc_negociacao;
 GRANT USAGE ON SCHEMA negociacao TO svc_negociacao;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA negociacao TO svc_negociacao;
+-- O vínculo da 008: no RDS a leitura vem da 008; o INSERT depende do Banco.
+GRANT USAGE ON SCHEMA fornecimentos TO svc_negociacao;
+GRANT SELECT, INSERT ON fornecimentos.fornecimento_oferta TO svc_negociacao;
 
 -- Produto da demo e do teste de fluxo real: o produto_id da negociação tem FK para public.produto.
 INSERT INTO public.categoria_produto (id, nome) VALUES ('d0000000-0000-4000-8000-000000000001', 'Grãos');
@@ -26,3 +31,12 @@ INSERT INTO public.demanda (id, comprador_id, produto_id, quantidade_desejada) V
      'd0000000-0000-4000-8000-000000000002', 50),
     ('e0000000-0000-4000-8000-0000000000d2', 'e0000000-0000-4000-8000-0000000000a2',
      'd0000000-0000-4000-8000-000000000002', 30);
+
+-- Ofertas da demo, como o Fornecimento grava: o vínculo de fornecimentos.fornecimento_oferta tem FK para elas.
+INSERT INTO fornecimentos.oferta (id, fornecedor_id, produto_id, preco_unitario, quantidade) VALUES
+    ('e0000000-0000-4000-8000-0000000000f1', 'e0000000-0000-4000-8000-0000000000b1',
+     'd0000000-0000-4000-8000-000000000002', 130.00, 1000),
+    ('e0000000-0000-4000-8000-0000000000f2', 'e0000000-0000-4000-8000-0000000000b2',
+     'd0000000-0000-4000-8000-000000000002', 120.00, 1000),
+    ('e0000000-0000-4000-8000-0000000000f3', 'e0000000-0000-4000-8000-0000000000b3',
+     'd0000000-0000-4000-8000-000000000002', 130.00, 1000);

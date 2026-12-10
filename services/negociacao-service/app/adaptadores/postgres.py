@@ -56,7 +56,7 @@ class Postgres:
                 conn.execute("SELECT 1 FROM public.processo_negociacao, public.negociacao_detalhe, "
                              "public.negociacao_lance, public.negociacao_proposta, public.fornecimento, negociacao.negociacao, "
                              "negociacao.oferta_leilao, negociacao.idempotency_keys, negociacao.processed_events, "
-                             "negociacao.outbox LIMIT 0")
+                             "negociacao.outbox, fornecimentos.fornecimento_oferta LIMIT 0")
                 return True
         except (ErroPostgres, PoolTimeout):
             return False
@@ -100,6 +100,11 @@ class Postgres:
                 "negociacao_id": negociacao["negociacaoId"], "fornecedor_id": negociacao["fornecedorId"],
                 "produto_id": negociacao["produtoId"], "preco_unitario": negociacao["precoOferta"],
                 "quantidade_disponivel": negociacao["quantidade"]})
+            # de qual oferta do Fornecimento veio esta linha; a FK exige que a oferta exista em fornecimentos.oferta
+            self.conexao().execute(
+                "INSERT INTO fornecimentos.fornecimento_oferta (fornecimento_id, oferta_id, negociacao_id) "
+                "SELECT id, %s, negociacao_id FROM public.fornecimento WHERE negociacao_id = %s",
+                (negociacao["fornecimentoId"], negociacao["negociacaoId"]))
 
     def obter_negociacao(self, negociacao_id, bloquear=False):
         conn = self.conexao()
@@ -160,6 +165,10 @@ class Postgres:
         ).fetchone()["id"]
         self._inserir("negociacao.oferta_leilao", {"fornecimento_id": fornecimento,
                                                    **{coluna: oferta[campo] for campo, coluna in OFERTA_LEILAO.items()}})
+        # de qual oferta do Fornecimento veio o item; a FK exige que a oferta exista em fornecimentos.oferta
+        self._inserir("fornecimentos.fornecimento_oferta", {"fornecimento_id": fornecimento,
+                                                            "oferta_id": oferta["fornecimentoId"],
+                                                            "negociacao_id": oferta["negociacaoId"]})
 
     def listar_ofertas_leilao(self, negociacao_id):
         linhas = self.conexao().execute(

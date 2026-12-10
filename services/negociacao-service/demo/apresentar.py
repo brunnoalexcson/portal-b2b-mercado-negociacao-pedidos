@@ -330,8 +330,8 @@ def main():
             "oferta B, abrindo o leilão com o lote recalculado para 5 t, preço inicial 600.00 e incremento 6.00.",
         )
         leilao_id = str(uuid4())
-        oferta_a = f"oferta-a-{popular.SUFIXO}"
-        oferta_b = f"oferta-b-{popular.SUFIXO}"
+        oferta_a = popular.OFERTA_A
+        oferta_b = popular.OFERTA_B
         asyncio.run(popular.publicar(popular.leilao(leilao_id, 120)))
         print(f"  Leilão:   {leilao_id}\n  Oferta A: {oferta_a}\n  Oferta B: {oferta_b}")
 

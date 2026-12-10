@@ -42,6 +42,8 @@ services:
       - ../mercado-service/tests/bdsd/01_estrutura.sql:/docker-entrypoint-initdb.d/01-estrutura.sql:ro
       - ./demo/006_negociacao.sql:/docker-entrypoint-initdb.d/02-negociacao.sql:ro
       - ./demo/negociacao_schema.sql:/docker-entrypoint-initdb.d/03-negociacao-schema.sql:ro
+      # ofertas do Fornecimento e o vínculo com public.fornecimento: a 008 do Banco, a mesma que o Pedidos usa
+      - ../pedidos-service/migracoes/bdsd/migrations/008_fornecimentos.sql:/docker-entrypoint-initdb.d/03-fornecimentos.sql:ro
       - ./demo/init.sql:/docker-entrypoint-initdb.d/04-demo.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "demo_admin", "-d", "portal_b2b"]

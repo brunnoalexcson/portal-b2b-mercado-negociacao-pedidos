@@ -275,7 +275,7 @@ O modelo do banco é do grupo de Banco de Dados (`zzMaverick/BDSD`). No RDS, só
 | Serviço | Onde grava | Migrations do BDSD |
 |---|---|---|
 | Mercado | Schema `mercado`: cópias de produto, oferta e demanda, sugestão, aceites, negociações (formação original), outbox, eventos processados e idempotência. **Não grava no `public`** | `011_mercado_provisorio` (igual ao Alembic 0003 do serviço) |
-| Negociação | `public.processo_negociacao`, `public.negociacao_detalhe`, `public.negociacao_lance`, `public.negociacao_proposta` e uma linha de `public.fornecimento` por oferta da negociação; schema `negociacao` para a situação da reserva, o id da oferta no Mercado e as tabelas técnicas | `006_negociacao`, `014_schema_negociacao` (provisória) |
+| Negociação | `public.processo_negociacao`, `public.negociacao_detalhe`, `public.negociacao_lance`, `public.negociacao_proposta` e uma linha de `public.fornecimento` por oferta da negociação, ligada à oferta do Fornecimento em `fornecimentos.fornecimento_oferta`; schema `negociacao` para a situação da reserva, o id da oferta no Mercado e as tabelas técnicas | `006_negociacao`, `008_fornecimentos` (vínculo), `014_schema_negociacao` (provisória) |
 | Pedidos | `pedidos.pedido_temporario` antes da venda; `public.pedido` depois; histórico e auditoria em `pedidos.*`; destino em `public.endereco` | `005_pedidos`, `009_pedido_temporario`, `012_produto_detalhe` |
 
 **Consistência:**
@@ -368,7 +368,7 @@ Todos ficam acima da meta de 85%. Os relatórios estão no repositório do QA (`
 
 As decisões de cada serviço estão nas especificações:
 - **Mercado:** DG-01 a DG-72 na ESP-MRC-001, resumidas em ADRs no relatório do Mercado;
-- **Negociação:** D1 a D59 na ESP-NEG-001;
+- **Negociação:** D1 a D60 na ESP-NEG-001;
 - **Pedidos:** ADR-001 a ADR-026 no relatório de Pedidos.
 
 Aqui ficam as decisões que envolvem o grupo inteiro.
@@ -475,7 +475,7 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 |---|---|
 | Sem usuários e empresas (`public.empresa`) no ambiente novo da AWS | O fluxo autenticado de ponta a ponta não roda na AWS; foi demonstrado no compose local |
 | Schemas `mercado` e `negociacao` provisórios | Parte dos dados repete o `public` até as migrations que o grupo de Banco vai fazer |
-| Id da oferta diferente no `public.fornecimento` e nos eventos | O Pedidos precisa da ligação entre os dois ids para achar a oferta da negociação (seção 16) |
+| Id da oferta diferente no `public.fornecimento` e nos eventos | A Negociação grava a ligação entre os dois ids em `fornecimentos.fornecimento_oferta` (D60); na AWS falta o `INSERT` nessa tabela para o `svc_negociacao` (seção 16) |
 | Dois critérios de tempo da Negociação abertos | Fechamento do leilão e p95 de leitura acima do limite no ambiente do QA |
 | Teste de carga não executado na AWS | Sem medida de desempenho com muitos usuários no ambiente real |
 | Token revogado aceito até expirar | Validação local do token nos três |
@@ -501,7 +501,7 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 |---|---|---|
 | Autenticação e Banco | Gravar as empresas em `public.empresa` e ter usuários no ambiente da AWS | Os três (issue #55 e Identity-Service#40) |
 | Banco de Dados | Migrations que enxugam os schemas provisórios `mercado` e `negociacao` | Mercado e Negociação (BDSD#12 e BDSD#13) |
-| Negociação, Pedidos e Banco | Ligação entre o id de `public.fornecimento` e o id da oferta nos eventos | Pedidos |
+| Banco de Dados | `INSERT` em `fornecimentos.fornecimento_oferta` para o `svc_negociacao`, para a Negociação gravar a ligação entre o id de `public.fornecimento` e o id da oferta (BDSD#25) | Negociação e Pedidos |
 | Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Mercado |
 | UX | Ligar as telas à API real dos três serviços | Os três |
 | QA | Reteste sobre as versões atuais das especificações | Os três |
@@ -524,3 +524,4 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 | Versão | Data | Mudança |
 |---|---|---|
 | 1.0 | 07/12/2026 | Primeira versão do relatório do grupo, consolidando os três serviços |
+| 1.1 | 09/12/2026 | Ligação entre o `public.fornecimento` e a oferta gravada pela Negociação (D60) |
