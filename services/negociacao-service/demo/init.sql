@@ -1,9 +1,11 @@
 -- Role e senha exclusivas do ambiente de demonstração.
 CREATE ROLE svc_negociacao LOGIN PASSWORD 'negociacao_demo_app';
 
--- As mesmas permissões que a role tem no RDS: o kit da Infra dá SELECT, INSERT, UPDATE e DELETE nas tabelas
--- do public a todos os svc_*, e o schema negociacao dá USAGE e as mesmas operações nas tabelas dele.
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO svc_negociacao;
+-- Só as tabelas que o serviço usa: no RDS o kit da Infra dá DML em todo o public, e essa permissão é do Banco e da Infra.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.processo_negociacao, public.negociacao_detalhe, public.negociacao_lance,
+    public.negociacao_proposta, public.fornecimento TO svc_negociacao;
+-- A demanda é lida na abertura: fora de public.demanda, demanda_id fica nulo.
+GRANT SELECT ON public.demanda TO svc_negociacao;
 GRANT USAGE ON SCHEMA negociacao TO svc_negociacao;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA negociacao TO svc_negociacao;
 -- O vínculo da 008: no RDS a leitura vem da 008; o INSERT depende do Banco.
