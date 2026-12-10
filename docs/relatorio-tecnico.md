@@ -4,7 +4,7 @@
 **Sistema:** Portal B2B Distribuído (disciplina de Sistemas Distribuídos, 2026)  
 **Serviços:** `mercado-service` (8105), `negociacao-service` (8106) e `pedidos-service` (8107)  
 **Integrantes:** Brunno Alexcson (Mercado), Caio Almeida Oliveira (Negociação/Leilão), Daniel Junio (Pedidos)  
-**Especificações:** ESP-MRC-001 v0.20, ESP-NEG-001 v1.12, ESP-PED-001 v2.4  
+**Especificações:** ESP-MRC-001 v0.20, ESP-NEG-001 v1.14, ESP-PED-001 v2.4  
 **Data:** 07/12/2026  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos>
 
@@ -333,7 +333,7 @@ Nenhum serviço roda migração na AWS.
 | Serviço | Testes (com os parametrizados) | Resultado em 07/12 |
 |---|---|---|
 | Mercado | 260 | 256 aprovados com PostgreSQL; 4 só rodam no compose de demonstração, onde também passam |
-| Negociação | 231 | 218 aprovados sem banco; 13 dependem de PostgreSQL ou do compose |
+| Negociação | 233 | Em 10/12: 218 aprovados sem banco e 15 de fluxo real no compose de demonstração, também na CI do deploy |
 | Pedidos | 128, mais 46 testes Node do cliente de UX | Todos aprovados no deploy (relatório de Pedidos, seção 13) |
 
 **O que os testes cobrem:**
@@ -349,10 +349,10 @@ Nenhum serviço roda migração na AWS.
 | Serviço | Parecer | Conformidade | Observação |
 |---|---|---|---|
 | Mercado | Aprovado com ressalvas | 59 de 59 (100%) | Defeito E-01 (exemplos do Pedidos) e risco R-01 (deploy sem testes) corrigidos |
-| Negociação | Aprovado com ressalvas | 61 de 63 (96,8%) | Abertos dois critérios de tempo: fechamento do leilão em 9,7 s após as réplicas subirem (limite de 5 s) e p95 de leitura de 812,6 ms (limite de 500 ms) |
+| Negociação | Validação parcial | 56 de 63 (88,9%) | Relatório final de 07/12. NEG-CA-60 falhou (permissões no `public`; critério reescrito e demonstração corrigida na #57, aguardando reteste). NEG-CA-57 e NEG-CA-58 não executados (#46). NEG-CA-55, 56, 59 e 61 não comprovados: atendidos na rodada de 03/12 (61 de 63), não foram repetidos depois da troca para as tabelas do grupo de Banco |
 | Pedidos | Aprovado | 39 de 39 (100%) | E-01 corrigido em `e20c75b` |
 
-Todos ficam acima da meta de 85%. Os relatórios estão no repositório do QA (`AmandaBfa/AED---Processo-e-Artefato-SD-`, `docs/portal-b2b-mercado-negociacao-pedidos/`).
+Mercado e Pedidos ficam acima da meta de 85%. A Negociação, isolada, não comprova a meta (limite inferior de 80,1% no relatório do QA); os três serviços juntos, sim (154 de 161, 95,7%). Os relatórios estão no repositório do QA (`AmandaBfa/AED---Processo-e-Artefato-SD-`, `docs/portal-b2b-mercado-negociacao-pedidos/`).
 
 ### 11.3 Ambiente da AWS (07/12/2026)
 
@@ -475,7 +475,7 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 |---|---|
 | Sem usuários e empresas (`public.empresa`) no ambiente novo da AWS | O fluxo autenticado de ponta a ponta não roda na AWS; foi demonstrado no compose local |
 | Schemas `mercado` e `negociacao` provisórios | Parte dos dados repete o `public` até as migrations que o grupo de Banco vai fazer |
-| Id da oferta diferente no `public.fornecimento` e nos eventos | A Negociação grava a ligação entre os dois ids em `fornecimentos.fornecimento_oferta` (D60); na AWS falta o `INSERT` nessa tabela para o `svc_negociacao` (seção 16) |
+| Id da oferta diferente no `public.fornecimento` e nos eventos | A Negociação grava a ligação entre os dois ids em `fornecimentos.fornecimento_oferta` (D60); o `INSERT` nessa tabela para o `svc_negociacao` veio na migração 019 do Banco, em 10/12 |
 | Dois critérios de tempo da Negociação abertos | Fechamento do leilão e p95 de leitura acima do limite no ambiente do QA |
 | Teste de carga não executado na AWS | Sem medida de desempenho com muitos usuários no ambiente real |
 | Token revogado aceito até expirar | Validação local do token nos três |
@@ -501,7 +501,6 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 |---|---|---|
 | Autenticação e Banco | Gravar as empresas em `public.empresa` e ter usuários no ambiente da AWS | Os três (issue #55 e Identity-Service#40) |
 | Banco de Dados | Migrations que enxugam os schemas provisórios `mercado` e `negociacao` | Mercado e Negociação (BDSD#12 e BDSD#13) |
-| Banco de Dados | `INSERT` em `fornecimentos.fornecimento_oferta` para o `svc_negociacao`, para a Negociação gravar a ligação entre o id de `public.fornecimento` e o id da oferta (BDSD#25) | Negociação e Pedidos |
 | Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Mercado |
 | UX | Ligar as telas à API real dos três serviços | Os três |
 | QA | Reteste sobre as versões atuais das especificações | Os três |
@@ -525,3 +524,4 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 |---|---|---|
 | 1.0 | 07/12/2026 | Primeira versão do relatório do grupo, consolidando os três serviços |
 | 1.1 | 09/12/2026 | Ligação entre o `public.fornecimento` e a oferta gravada pela Negociação (D60) |
+| 1.2 | 10/12/2026 | Negociação: testes de 10/12, parecer do QA pelo relatório final de 07/12 e `INSERT` do vínculo aplicado pelo Banco |

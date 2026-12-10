@@ -33,7 +33,7 @@ Subir banco, Redpanda com os 7 tópicos, emissor de tokens de teste, duas répli
 docker compose -f compose.demo.yml up -d --build --wait gateway console
 ```
 
-O `--wait` só termina quando as duas réplicas respondem `/health/ready`. Na primeira subida, o PostgreSQL carrega o script do Banco (`services/mercado-service/tests/bdsd/01_estrutura.sql`, o mesmo do repositório `zzMaverick/BDSD`), o `demo/006_negociacao.sql`, o `demo/negociacao_schema.sql` e o `demo/init.sql`, que cria a role `svc_negociacao` com as mesmas permissões do RDS, o produto da demonstração e as empresas e demandas fixas (o `produto_id`, as empresas e as demandas têm FK no `public`). Os dados e as credenciais valem só para a demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
+O `--wait` só termina quando as duas réplicas respondem `/health/ready`. Na primeira subida, o PostgreSQL carrega o script do Banco (`services/mercado-service/tests/bdsd/01_estrutura.sql`, o mesmo do repositório `zzMaverick/BDSD`), o `demo/006_negociacao.sql`, o `demo/negociacao_schema.sql`, a migração `008_fornecimentos.sql` do Banco (a cópia da pasta do Pedidos) e o `demo/init.sql`. Este cria a role `svc_negociacao` com permissão só nas tabelas que o serviço usa (no RDS, o Banco restringe cada serviço por RLS), o produto da demonstração, as empresas, as demandas e as ofertas fixas (o `produto_id`, as empresas, as demandas e as ofertas do vínculo têm FK). Os dados e as credenciais valem só para a demonstração. O emissor gera uma chave nova a cada subida: se reiniciar só o `identity`, reinicie também `app1` e `app2`, que guardam o JWKS em cache por 1 h.
 
 - API e `/docs` em [localhost:18106/docs](http://localhost:18106/docs).
 - Redpanda Console em [localhost:18086](http://localhost:18086).
@@ -206,5 +206,3 @@ O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DAT
 | `KAFKA_SSL_CAFILE` | Sem ela, com `SSL` ou `SASL_SSL`, usa os certificados do sistema; no kit, `/etc/portal-certs/ca.crt` |
 
 O container não cria tabelas: quem as cria no RDS é o grupo de Banco. Enquanto alguma das 11 tabelas não existe, ou o usuário não tem acesso a ela, `/health/ready` responde 503.
-
-O tópico `pedido_temporario_solicitado` ainda não está entre os oficiais do kit: até a Infra criá-lo, a abertura das negociações não chega ao Pedidos.

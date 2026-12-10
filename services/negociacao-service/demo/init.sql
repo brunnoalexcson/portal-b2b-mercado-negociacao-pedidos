@@ -8,7 +8,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.processo_negociacao, public.negoc
 GRANT SELECT ON public.demanda TO svc_negociacao;
 GRANT USAGE ON SCHEMA negociacao TO svc_negociacao;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA negociacao TO svc_negociacao;
--- O vínculo da 008: no RDS a leitura vem da 008; o INSERT depende do Banco.
+-- O vínculo da 008: no RDS a leitura vem da 008 e o INSERT, da 019.
 GRANT USAGE ON SCHEMA fornecimentos TO svc_negociacao;
 GRANT SELECT, INSERT ON fornecimentos.fornecimento_oferta TO svc_negociacao;
 
