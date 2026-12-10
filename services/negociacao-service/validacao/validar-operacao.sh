@@ -93,7 +93,12 @@ for dependencia in broker db; do
         echo "Liveness retornou $vivo com $dependencia parado." >&2
         exit 1
     fi
-    echo "$dependencia indisponivel: health=200; ready=503 (tempo=$tempo_queda)"
+    codigo_erro=$(curl -s --max-time 5 "$BASE/health/ready" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("codigo"))' 2>/dev/null || true)
+    if [ "$codigo_erro" != "DEPENDENCIA_INDISPONIVEL" ]; then
+        echo "Prontidão respondeu codigo=$codigo_erro com $dependencia parado." >&2
+        exit 1
+    fi
+    echo "$dependencia indisponivel: health=200; ready=503 codigo=$codigo_erro (tempo=$tempo_queda)"
 
     compose start "$dependencia"
     DEPENDENCIA_PARADA=""

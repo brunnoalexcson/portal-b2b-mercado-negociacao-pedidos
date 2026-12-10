@@ -1,0 +1,6 @@
+broker indisponivel: health=200; ready=503 codigo=DEPENDENCIA_INDISPONIVEL (tempo=2.36s)
+broker restabelecido: health=200; ready=200 (tempo=6.75s)
+db indisponivel: health=200; ready=503 codigo=DEPENDENCIA_INDISPONIVEL (tempo=0.23s)
+db restabelecido: health=200; ready=200 (tempo=0.86s)
+app1 reiniciada: GET /api/v1/negociacoes=200; requisicoes=26; falhas=0
+app2 reiniciada: GET /api/v1/negociacoes=200; requisicoes=26; falhas=0

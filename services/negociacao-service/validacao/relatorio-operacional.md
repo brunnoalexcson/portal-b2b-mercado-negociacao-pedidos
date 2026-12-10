@@ -4,6 +4,19 @@
 
 Base: commit `f1ee768` do repositório do grupo mais as mudanças desta validação (`app/adaptadores/kafka.py` e `tests/test_kafka_reconexao.py`), comparado com a [ESP-NEG-001](../../../docs/negociacao/requisitos.md).
 
+## Reexecução em 10/12/2026 (modelo com as tabelas do grupo de Banco)
+
+Base: `main` em `5a5d5e5`, com o teste do CA-55 e a checagem do `codigo` no script, no mesmo projeto `negociacao-validacao`. Saída: [operacao-negociacao-2026-12-10.txt](operacao-negociacao-2026-12-10.txt). As seções seguintes continuam sendo o registro de 29/11.
+
+| Critério | Verificação | Resultado |
+|---|---|---|
+| CA-61 (RNF-12) | Redpanda parado e religado | `/health` 200 e `/health/ready` 503 com `codigo` `DEPENDENCIA_INDISPONIVEL` em **2,36 s**; volta a 200 em **6,75 s** |
+| CA-61 (RNF-12) | PostgreSQL parado e religado | 503 com `DEPENDENCIA_INDISPONIVEL` em **0,23 s**; volta a 200 em **0,86 s** |
+| — | Reinício de `app1` e de `app2` | 26 requisições cada, 0 falhas |
+| CA-55 (RNF-05) | `test_ca55_cinco_entregas_da_mesma_recusa_fecham_a_direta_uma_vez` em `tests/test_fluxo_real.py`: o mesmo `pedido_atualizado` `RECUSADA` produzido 5 vezes no Redpanda para uma direta com reserva `PENDENTE` | Aprovado: `RECUSADO` em até 10 s, 1 `negociacao_fechada` e 1 linha em `negociacao.processed_events` com o `eventId` |
+
+O script passou a conferir o `codigo` do 503, que o CA-61 exige. Os limites de medição são os da seção 1.
+
 ## 1. Evidências obtidas
 
 | Verificação | Resultado | Limite da evidência |
@@ -56,7 +69,7 @@ Na pasta `services/negociacao-service/`, com a demo comum parada. O primeiro com
 docker compose -p negociacao-validacao -f compose.demo.yml down -v
 NEGOCIACAO_HTTP_PORT=18126 NEGOCIACAO_CONSOLE_PORT=18096 docker compose -p negociacao-validacao -f compose.demo.yml up -d --build --wait gateway
 docker compose -p negociacao-validacao -f compose.demo.yml run --build --rm --no-deps --user "$(id -u):$(id -g)" -v "$(pwd)/validacao:/junit" teste python -m pytest -q -p no:cacheprovider --junitxml=/junit/resultado-negociacao.xml tests
-./validacao/validar-operacao.sh "$(pwd)" negociacao-validacao 18126 18096 | tee validacao/operacao-negociacao.txt
+./validacao/validar-operacao.sh "$(pwd)" negociacao-validacao 18126 18096 | tee validacao/operacao-negociacao-$(date +%F).txt
 docker compose -p negociacao-validacao -f compose.demo.yml down -v
 ```
 

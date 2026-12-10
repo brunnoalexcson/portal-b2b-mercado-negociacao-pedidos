@@ -9,7 +9,7 @@ Implementação da [ESP-NEG-001](../../docs/negociacao/requisitos.md). Esta vers
 - `app/main.py`: `create_app`, `executar_prazos` e `criar_app_real`.
 - `app/adaptadores/`: PostgreSQL (psycopg 3, pool ≤ 5), Kafka (outbox, publicador, consumidor, DLT) e JWKS.
 - Banco: segue a resposta do grupo de Banco na [zzMaverick/BDSD#13](https://github.com/zzMaverick/BDSD/issues/13). Cada negociação é uma linha em `public.processo_negociacao` e em `public.negociacao_detalhe`; lances e propostas ficam em `public.negociacao_lance` e `public.negociacao_proposta` ([`demo/006_negociacao.sql`](demo/006_negociacao.sql), cópia da migração do Banco). A oferta da venda direta e cada item do lote do leilão são linhas de `public.fornecimento` da negociação, cada uma ligada à oferta do Fornecimento em `fornecimentos.fornecimento_oferta` (migração `008_fornecimentos.sql` do Banco; a demo usa a cópia de `services/pedidos-service/migracoes/bdsd/migrations/`). Melhor lance, totais, preços e vez são calculados na leitura. O resto fica no schema `negociacao` ([`demo/negociacao_schema.sql`](demo/negociacao_schema.sql), aplicado pelo Banco na migração 014). O serviço não cria tabelas.
-- `validacao/`: teste integrado com o kit e validação operacional de 26 a 29/11, no modelo antigo (schema `negociacao`). Fica como registro e não roda mais sem mudar o banco do kit.
+- `validacao/`: teste integrado com o kit de 26 a 29/11, no modelo antigo (schema `negociacao`), que fica como registro e não roda mais sem mudar o banco do kit; e a validação operacional (`validar-operacao.sh`, queda do Redpanda e do PostgreSQL e reinício das réplicas), que roda sobre o `compose.demo.yml` e foi repetida em 10/12 no modelo atual ([relatório](validacao/relatorio-operacional.md)).
 
 ## Testes
 

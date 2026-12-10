@@ -90,7 +90,8 @@ def confirmacao_reserva(negociacao_id: str, pedido_id: str, event_id: str | None
     }, event_id=event_id)
 
 
-def recusa_reserva(negociacao_id: str, pedido_id: str, fornecimento_id: str = OFERTA) -> dict:
+def recusa_reserva(negociacao_id: str, pedido_id: str, fornecimento_id: str = OFERTA,
+                   event_id: str | None = None) -> dict:
     return evento("pedido_atualizado", "pedidos-service", pedido_id, {
         "pedidoId": pedido_id,
         "negociacaoId": negociacao_id,
@@ -99,7 +100,7 @@ def recusa_reserva(negociacao_id: str, pedido_id: str, fornecimento_id: str = OF
         "statusAnterior": "CRIADO",
         "reservaSituacao": "RECUSADA",
         "versao": 2,
-    })
+    }, event_id=event_id)
 
 
 def leilao_iniciado(negociacao_id: str, duracao: timedelta = timedelta(hours=2)) -> dict:
@@ -325,6 +326,34 @@ def test_compra_imediata_com_cinco_entregas_repetidas():
             (event_id,),
         ).fetchone()[0]
         assert total_processados == 1
+
+
+def test_ca55_cinco_entregas_da_mesma_recusa_fecham_a_direta_uma_vez():
+    """CA-55: o mesmo pedido_atualizado RECUSADA produzido 5 vezes → em até 10 s, 1 negociacao_fechada e 1 processed_events."""
+    negociacao_id = str(uuid4())
+    jwt_comprador = token(COMPRADOR, "BUYER")
+    publicar(modo_direta(negociacao_id, compra_imediata=False))
+    aberta = esperar(
+        lambda: loads(r.text) if (r := get_negociacao(negociacao_id, jwt_comprador)).status_code == 200 else None,
+    )
+    assert (aberta["status"], aberta["reservaSituacao"]) == ("ABERTO", "PENDENTE")
+
+    event_id = str(uuid4())
+    publicar(*([recusa_reserva(negociacao_id, str(uuid4()), event_id=event_id)] * 5))
+
+    # 10 s: limite do CA-55, contado a partir da produção das 5 mensagens
+    esperar(lambda: loads(get_negociacao(negociacao_id, jwt_comprador).text)["status"] == "RECUSADO", limite=10)
+    fechamentos = ler(
+        "negociacao_fechada", lambda v: v.get("aggregateId") == negociacao_id, limite=10, esperar_extras=1.5,
+    )
+    assert [(f["payload"]["status"], f["payload"]["alocacoes"]) for _, f in fechamentos] == [("RECUSADO", [])]
+
+    with psycopg.connect(DSN) as conexao:
+        total_processados = conexao.execute(
+            "SELECT count(*) FROM negociacao.processed_events WHERE source = 'pedidos-service' AND event_id = %s",
+            (event_id,),
+        ).fetchone()[0]
+    assert total_processados == 1
 
 
 def test_direta_abre_com_demanda_fora_do_banco():
