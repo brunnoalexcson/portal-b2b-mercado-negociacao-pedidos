@@ -60,6 +60,10 @@ O grupo cobre o meio do fluxo do portal: do momento em que oferta e demanda exis
   - modelo do banco: Banco de Dados;
   - ambiente AWS: Infraestrutura.
 
+### 1.4 Uso de inteligência artificial
+
+No **Mercado**, o responsável (Brunno Alexcson) usou o modelo **Claude Opus 5.5**, da Anthropic, na especificação (ESP-MRC-001), no código e nos testes do `mercado-service` e na revisão e análise das issues. As decisões de negócio, a revisão do que a IA produziu e os commits ficaram com o responsável. O detalhe está no [relatório geral do Mercado](mercado/relatorio-geral.md), seção 1.4.
+
 ---
 
 ## 2. Contexto

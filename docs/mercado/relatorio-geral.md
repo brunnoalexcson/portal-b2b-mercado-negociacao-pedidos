@@ -23,7 +23,7 @@ Os requisitos citados (RF, RN, RNF, CA) são os da [ESP-MRC-001](https://github.
 
 | Seção | Assunto |
 |---|---|
-| 1 e 2 | Objetivo, escopo e lugar do serviço no portal |
+| 1 e 2 | Objetivo, escopo, uso de IA e lugar do serviço no portal |
 | 3 e 4 | Arquitetura e modelo de domínio |
 | 5 a 7 | Requisitos, API REST e eventos |
 | 8 a 11 | Segurança, persistência, falhas e observabilidade |
@@ -78,6 +78,16 @@ São 17 RFs, 35 regras de negócio (RN), 11 RNFs e 59 critérios de aceitação 
   - cadastrar produtos, ofertas e demandas, e declarar a demanda expirada: serviços de origem;
   - gravar a negociação e as ofertas da negociação no modelo do banco (`public.processo_negociacao` e `public.fornecimento`): Negociação (seção 14, ADR-025).
 - **Decidido não fazer:** formar o par oferta × demanda automaticamente (quem escolhe é o comprador), cancelar negociação já definida, consumir `lance_realizado`, `produto_excluido` e eventos do Identity.
+
+### 1.4 Uso de inteligência artificial
+
+O Mercado foi desenvolvido com apoio do modelo **Claude Opus 5.5**, da Anthropic. A IA trabalhou a partir das decisões do responsável e das respostas do professor. O que ela produziu foi revisado pelo responsável e conferido pelos testes automatizados (seção 13.1) e pela avaliação do grupo de Teste e Qualidade (seção 13.2).
+
+| Parte | Uso da IA | O que ficou com o responsável |
+|---|---|---|
+| Especificação (ESP-MRC-001) | Redação no modelo ERS-LLM v1.2: regras, critérios de aceitação em Gherkin, contratos dos eventos e exemplos, e conferência de coerência entre eles | Decisões de negócio (DG-01 a DG-72), interpretação das respostas do professor (PROF-01 a PROF-13) e alinhamento com Negociação e Pedidos |
+| Código e testes | Implementação do `mercado-service` e dos testes a partir da especificação, e correções apontadas nas revisões | Revisão do código, execução dos testes e commits |
+| Revisão e análise de issues | Leitura das issues e dos repositórios dos outros grupos (Teste e Qualidade, Banco de Dados, Infraestrutura e UX) e diagnóstico pela API na AWS | Decisão sobre o que é responsabilidade do Mercado e respostas nas issues |
 
 ---
 
