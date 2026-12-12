@@ -338,7 +338,7 @@ Nenhum serviço roda migração na AWS.
 |---|---|---|
 | Mercado | 260 | 256 aprovados com PostgreSQL; 4 só rodam no compose de demonstração, onde também passam |
 | Negociação | 234 | Em 10/12: 218 aprovados sem banco e 16 de fluxo real no compose de demonstração, também na CI do deploy |
-| Pedidos | 128, mais 46 testes Node do cliente de UX | Todos aprovados no deploy (relatório de Pedidos, seção 13) |
+| Pedidos | 129, mais 46 testes Node do cliente de UX | Todos aprovados no deploy (relatório de Pedidos, seção 13) |
 
 **O que os testes cobrem:**
 - **Nos três:**
