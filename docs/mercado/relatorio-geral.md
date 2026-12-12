@@ -4,9 +4,9 @@
 **Sistema:** Portal B2B Distribuído (disciplina de Sistemas Distribuídos, 2026)  
 **Serviço:** `mercado-service` (matching engine)  
 **Responsável:** Brunno Alexcson  
-**Especificação:** ESP-MRC-001 v0.21  
-**Código:** commit `b72f304` da `main` (último commit do Mercado; a `main` atual não mudou nenhum arquivo do serviço depois dele)  
-**Data:** 07/12/2026  
+**Especificação:** ESP-MRC-001 v0.22  
+**Código:** commit `b72f304` da `main` (06/12), usado na versão de 07/12; depois dele, o serviço mudou em `86e2667` (cliente HTTP para as telas do portal) e `d006b70` (mensagens de 404 e 422, v0.21)  
+**Data:** 07/12/2026 (situação atualizada em 12/12/2026)  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos> (`services/mercado-service` e `docs/mercado`)
 
 ---
@@ -554,7 +554,16 @@ O relatório da dupla está no repositório `AmandaBfa/AED---Processo-e-Artefato
 | `X-Correlation-Id` | Igual ao `correlationId` do corpo | Igual |
 | Login de demonstração no Identity | Token | 401: os usuários do seed de demonstração não existem no RDS novo |
 
-Não foi possível testar na AWS o fluxo autenticado nem uma negociação completa. Isso depende de usuários no Identity da AWS e de produtos, ofertas e demandas publicados pelos serviços reais (seção 17).
+Em 07/12 não foi possível testar na AWS o fluxo autenticado nem uma negociação completa: faltavam usuários no Identity da AWS e dados publicados pelos serviços reais. Os dois fluxos foram testados em 10/12 (abaixo). Desde a noite de 10/12, a API só responde pelo domínio oficial `https://portal-b2b.printf-pedro.com.br` (o ALB direto devolve 403), e o `/health/ready` público não mostra mais o detalhe de cada serviço.
+
+#### Fluxo completo na AWS (10/12/2026, pela API)
+
+| Fluxo | Passos | Resultado |
+|---|---|---|
+| Venda direta (teste do Pedidos) | Produto e oferta do vendedor da Matriz; demanda do comprador da Filial; oferta apta e compra imediata (`POST /api/v1/mercado/negociacoes`, 201) | Pedido em `VENDA_CONCLUIDA`, depois `AGUARDANDO_FRETE`, com o frete aberto na Logística. Demanda `75c0d6ba-a1f5-4969-92d3-4f2019e0a817`, negociação `021be4cc-7641-47de-96e6-7ab7c682e5a6`, pedido `0ae0a84f-4d62-43de-9b48-71978a47fd48` |
+| Leilão | Soja (TON): demanda de 48 contra 38 de oferta, `DEMANDA_EXCEDENTE` e sugestão aberta; aceite do vendedor da Matriz com 10 TON e 1 h, que fechou o lote na hora (único fornecedor elegível); `LEILAO_DIRETO` com preço inicial de R$ 1.000,00 e incremento de R$ 10,00; reserva confirmada na Negociação e lance da Filial | Encerrado pela Negociação às 19h04 e `CONCLUIDA` no Mercado 128 ms depois; saldo da demanda de 48 para 38; pedido em `VENDA_CONCLUIDA`. Negociação `73e5a484-2df3-435f-a57e-ae9191a654f2`, demanda `76e79f36-aede-4896-94c1-5eaff9d65f5d`, pedido `09be9576-30fb-452a-87c2-1e739a921524` |
+
+No relatório diário do QA de 10/12, o grupo passou nas 27 verificações automáticas feitas na AWS.
 
 ### 13.4 Requisitos não funcionais
 
@@ -740,7 +749,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 - **Contexto:** o diagrama liga o Mercado a vários tópicos. O Mercado só precisa saber o resultado.
 - **Decisão:** consumir `negociacao_fechada` para encerrar a negociação e abater o saldo (com o `demandaId` repassado pela Negociação). Não consumir `lance_realizado`. Só o primeiro fechamento de cada negociação é aplicado.
 - **Alternativas:** acompanhar os lances.
-- **Consequências:** menos acoplamento. O pedido à Infra para tirar o Mercado da lista do `lance_realizado` está na issue #9 do kit.
+- **Consequências:** menos acoplamento. O pedido à Infra para tirar o Mercado da lista do `lance_realizado`, feito na issue #9 do kit, foi atendido em 02/12.
 - **Evidência:** `_negociacao_fechada` (`dominio.py:606`).
 - **Situação:** Confirmada pela Negociação (D38 da ESP-NEG-001).
 
@@ -833,7 +842,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 ### ADR-024: Leitura do `public` atrás de flag, desligada
 
 - **Contexto:** o Produtos e o Fornecimento passaram a gravar no `public` e no schema `fornecimentos`.
-- **Decisão:** com `MERCADO_BDSD_HIBRIDO=1`, o repositório lê produtos e ofertas do `public`. A flag fica desligada na AWS até a migração completa do Mercado para o `public`.
+- **Decisão:** com `MERCADO_BDSD_HIBRIDO=1`, o repositório lê produtos e ofertas do `public`. A flag fica desligada na AWS: o schema `mercado` vem da migração 011 do BDSD, e, desde a 008, `public.fornecimento` é a oferta dentro de uma negociação, gravada pela Negociação, e não a oferta do fornecedor.
 - **Alternativas:** trocar de vez para o `public`.
 - **Consequências:** caminho pronto e testado, sem risco para o deploy atual.
 - **Evidência:** `app/adaptadores/bdsd.py`; `tests/test_bdsd.py` (11 testes com PostgreSQL real).
@@ -844,7 +853,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 - **Contexto:** no modelo do BDSD, `public.fornecimento` é "a oferta dentro de uma negociação", e `public.processo_negociacao` depende dele. Outros grupos supuseram que o Mercado gravaria essas linhas.
 - **Decisão:** o Mercado só grava no schema `mercado`. Quem grava as linhas é a Negociação: ela cria o `processo_negociacao` (D55) e as ofertas em `public.fornecimento` (D59) a partir do `modo_negociacao_definido`. O preço e a quantidade dessas linhas mudam durante a negociação (contraproposta, reserva recusada), e quem conduz a negociação é a Negociação.
 - **Alternativas:** o Mercado gravar `processo_negociacao` e `public.fornecimento` antes de publicar.
-- **Consequências:** o evento do Mercado leva tudo de que a Negociação precisa para essas linhas. O vínculo `fornecimentos.fornecimento_oferta` depende de permissão do grupo de Banco para quem cria o fornecimento.
+- **Consequências:** o evento do Mercado leva tudo de que a Negociação precisa para essas linhas. O vínculo `fornecimentos.fornecimento_oferta` dependia de permissão do grupo de Banco para quem cria o fornecimento; a migração 019 do BDSD deu essa permissão à Negociação em 10/12.
 - **Evidência:** nenhum `INSERT`, `UPDATE` ou `DELETE` em tabela do `public` no código do serviço; commits `1e85310` e `a1b59d3` da Negociação.
 - **Situação:** Aceita (07/12).
 
@@ -910,7 +919,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 | Quantidades decimais e IDs em texto | Inteiras e UUID | Modelo do BDSD (DG-71) |
 | Schema criado pelo Alembic do serviço na AWS | Schema criado pela migration 011 do BDSD | O RDS só muda pelas migrations do grupo de Banco |
 | `public.mercado` como tabela do Mercado | Não entrou; branch `feat/mercado-public` sem merge | Decisão do grupo de Banco (BDSD#12) |
-| Validação operacional na AWS com fluxo completo | Prontidão, roteamento e autenticação conferidos; fluxo completo no `compose.demo.yml` | Usuários e dados dos parceiros ausentes na AWS nova |
+| Validação operacional na AWS com fluxo completo | Feita em 10/12, pela API: venda direta e leilão até o pedido (seção 13.3) | Atrasou até os usuários e os dados dos parceiros chegarem à AWS nova |
 
 ---
 
@@ -918,19 +927,17 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 
 | Grupo | Pendência | Efeito | Onde |
 |---|---|---|---|
-| Autenticação e Banco | Usuários de demonstração e empresas (`public.empresa`) no ambiente da AWS | Sem login válido, o fluxo autenticado não é testado na AWS | Identity-Service#40; issue #55 deste repositório |
-| Banco de Dados | Migration que enxuga o schema `mercado`, revisada coluna por coluna, quando o serviço passar a usar o `public` | Dados de produto, oferta e demanda repetidos até lá | BDSD#12 |
-| Banco e Negociação | Permissão de `INSERT` em `fornecimentos.fornecimento_oferta` para quem cria o fornecimento da negociação | Sem ela, o vínculo oferta → fornecimento não é gravado | BDSD#12, BDSD#13 |
+| Banco de Dados | Migration que enxuga o schema `mercado`, revisada coluna por coluna, quando o serviço passar a usar o `public` | Dados de produto, oferta e demanda repetidos até lá | BDSD#12 (fechada em 09/12) |
 | Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Responsabilidade descrita errada | `docs/banco/README.md` do Sistema-MicServ-SD |
-| Infraestrutura | Tirar o Mercado da lista de consumidores de `lance_realizado`; certificado válido no endereço de integração | Catálogo divergente; aviso de segurança no navegador | Issue #9 do kit |
-| UX | Ligar as telas do Mercado à API real | O portal mostra dados fictícios | INT-MRC-08 |
-| QA | Reteste sobre a versão atual da ESP e com os serviços reais | A aprovação usa a v0.14 e eventos simulados | INT-MRC-09 |
+| QA | Reteste da ESP na versão atual e das issues #61 e #62, respondidas em 10/12 | A aprovação formal usa a v0.14; nos relatórios diários, o grupo passou nas 27 verificações feitas na AWS em 10/12 | INT-MRC-09 |
+
+Resolvidas desde 07/12: usuários e empresas na AWS (Identity-Service#40 e issue #55 fechadas; logins de comprador e vendedor funcionando em 10/12); `INSERT` em `fornecimentos.fornecimento_oferta` para a Negociação (migração 019 do BDSD, 10/12); Mercado fora dos consumidores de `lance_realizado` (02/12) e endereço HTTPS oficial (`portal-b2b.printf-pedro.com.br`, 10/12); telas do Mercado na API real (commit `0caf4f5` do portal, 11/12).
 
 ---
 
 ## 18. Referências
 
-- ESP-MRC-001 v0.21: [`docs/mercado/requisitos.md`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/blob/main/docs/mercado/requisitos.md)
+- ESP-MRC-001 v0.22: [`docs/mercado/requisitos.md`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/blob/main/docs/mercado/requisitos.md)
 - Contratos de eventos: [`docs/mercado/contratos/`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/tree/main/docs/mercado/contratos)
 - README do serviço: [`services/mercado-service/README.md`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/blob/main/services/mercado-service/README.md)
 - Especificações parceiras: ESP-NEG-001 (Negociação), ESP-PED-001 (Pedidos), ESP-FRN-001 e ESP-PRD-001 (Fornecimento e Produtos)
@@ -973,6 +980,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 | 0.17 a 0.19 | 05/12/2026 | Kafka seguro; quantidades inteiras e UUID; leitura opcional do `public` |
 | 0.20 | 06/12/2026 | Deploy com Trivy e *rolling update* |
 | 0.21 | 10/12/2026 | Mensagens de 404/422 e nota de propagação por evento (issue #62 do QA) |
+| 0.22 | 12/12/2026 | Situação atualizada: fluxo completo na AWS (venda direta e leilão), leitura do `public` desligada (DG-72) e dependências com Infra, Banco e UX fechadas |
 
 | Commit | Data | Mudança no código |
 |---|---|---|
@@ -985,3 +993,5 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 | `9b9c6c6` | 05/12 | Kafka com `SASL_SSL` |
 | `b902bb0` e `0ae4d8d` | 05/12 | Quantidades inteiras e UUID; leitura opcional do `public` |
 | `b72f304` | 06/12 | Deploy com Trivy e *rolling update* |
+| `86e2667` | 10/12 | Cliente HTTP para as telas do portal (`integracoes/ux/`) |
+| `d006b70` | 10/12 | Mensagens de 404 e 422 que avisam da propagação por evento |

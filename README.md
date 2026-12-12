@@ -6,7 +6,7 @@ Projeto da disciplina de Sistemas Distribuídos. Este repositório reúne os ser
 
 | Serviço | Responsabilidade | Situação |
 | --- | --- | --- |
-| [Mercado](docs/mercado/) | Calcular oferta × demanda por produto, mostrar a vitrine pelo menor preço, abrir a negociação direta e iniciar leilões em lote quando a demanda supera a oferta. | Especificação ESP-MRC-001 v0.19 no modelo ERS-LLM do QA, com contratos de eventos. Código em `services/mercado-service/`, com 260 testes, demonstração local e deploy na AWS do kit. |
+| [Mercado](docs/mercado/) | Calcular oferta × demanda por produto, mostrar a vitrine pelo menor preço, abrir a negociação direta e iniciar leilões em lote quando a demanda supera a oferta. | Especificação ESP-MRC-001 v0.22 no modelo ERS-LLM do QA, com contratos de eventos. Código em `services/mercado-service/`, com 260 testes, demonstração local e deploy na AWS do kit. |
 | [Negociação/Leilão](docs/negociacao/) | Conduzir os leilões que o Mercado inicia e as negociações diretas e publicar o resultado para Pedidos e Mercado. | Especificação ESP-NEG-001 v1.14 no modelo ERS-LLM do QA, com contratos de eventos. Código em `services/negociacao-service/`, com 218 testes e 16 de fluxo real, demonstração local, tela web de teste e deploy na AWS do kit. |
 | [Pedidos](docs/pedidos/) | Criar o pedido temporário que reserva o estoque na abertura da negociação, efetivar ou cancelar no fechamento e acompanhar destino, frete e entrega. | Especificação ESP-PED-001 v2.3 no modelo ERS-LLM do QA, com contratos de eventos. Código em `services/pedidos-service/`, com 87 testes, demonstração local e deploy na AWS do kit. |
 
@@ -90,6 +90,6 @@ Cada serviço possui sua própria stack Docker de demonstração com PostgreSQL 
 ## Documentação
 
 - [Relatório técnico do grupo](docs/relatorio-tecnico.md): arquitetura, decisões (ADRs), testes, limitações e pendências dos três serviços.
-- [Mercado: visão geral, fronteiras e pendências](docs/mercado/README.md) — [ESP-MRC-001 v0.19](docs/mercado/requisitos.md), [contratos de eventos](docs/mercado/contratos/) e [guia de execução](services/mercado-service/README.md)
+- [Mercado: visão geral, fronteiras e pendências](docs/mercado/README.md) — [ESP-MRC-001 v0.22](docs/mercado/requisitos.md), [contratos de eventos](docs/mercado/contratos/) e [guia de execução](services/mercado-service/README.md)
 - [Negociação e Leilão: visão geral, fronteiras e pendências](docs/negociacao/README.md) — [ESP-NEG-001 v1.14](docs/negociacao/requisitos.md), [contratos de eventos](docs/negociacao/contratos/), [guia de execução](services/negociacao-service/README.md), [validação operacional](services/negociacao-service/validacao/relatorio-operacional.md) e [teste integrado no kit](services/negociacao-service/validacao/relatorio-integrado.md)
 - [Pedidos: visão geral, fronteiras e pendências](docs/pedidos/README.md) — [ESP-PED-001 v2.3](docs/pedidos/requisitos.md), [contratos de eventos](docs/pedidos/contratos/) e [guia de execução](services/pedidos-service/README.md)

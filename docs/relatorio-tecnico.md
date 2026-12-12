@@ -4,7 +4,7 @@
 **Sistema:** Portal B2B Distribuído (disciplina de Sistemas Distribuídos, 2026)  
 **Serviços:** `mercado-service` (8105), `negociacao-service` (8106) e `pedidos-service` (8107)  
 **Integrantes:** Brunno Alexcson (Mercado), Caio Almeida Oliveira (Negociação/Leilão), Daniel Junio (Pedidos)  
-**Especificações:** ESP-MRC-001 v0.21, ESP-NEG-001 v1.14, ESP-PED-001 v2.4  
+**Especificações:** ESP-MRC-001 v0.22, ESP-NEG-001 v1.14, ESP-PED-001 v2.4  
 **Data:** 07/12/2026  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos>
 
@@ -503,11 +503,12 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 
 | Grupo | Pendência | Afeta |
 |---|---|---|
-| Autenticação e Banco | Gravar as empresas em `public.empresa` e ter usuários no ambiente da AWS | Os três (issue #55 e Identity-Service#40) |
-| Banco de Dados | Migrations que enxugam o schema provisório `mercado` | Mercado (BDSD#12) |
+| Banco de Dados | Migrations que enxugam o schema provisório `mercado`, quando o serviço passar a usar o `public` | Mercado (BDSD#12, fechada em 09/12) |
 | Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Mercado |
-| UX | Ligar as telas à API real dos três serviços | Os três |
+| UX | Confirmar no portal publicado as telas do Mercado e da Negociação, ligadas à API real em 11/12 (as do Pedidos, em 10/12), para fechar a UI-UX#24 | Mercado e Negociação |
 | QA | Reteste sobre as versões atuais das especificações | Os três |
+
+Resolvida desde 07/12: empresas em `public.empresa` e usuários na AWS (issue #55 e Identity-Service#40 fechadas; logins de comprador e vendedor funcionando em 10/12).
 
 ---
 

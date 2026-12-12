@@ -1,6 +1,6 @@
 # Mercado (Matching Engine) do Portal B2B
 
-Implementação da [ESP-MRC-001 v0.21](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas (ou lê produtos e ofertas do `public` do Banco, com `MERCADO_BDSD_HIBRIDO=1`), calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
+Implementação da [ESP-MRC-001 v0.22](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas, atualizadas pelos eventos (a leitura de produtos e ofertas do `public` do Banco, com `MERCADO_BDSD_HIBRIDO=1`, fica desligada na AWS), calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
 
 ## Estrutura
 
@@ -104,7 +104,9 @@ Para repetir a apresentação, basta rodar o passo 2 de novo: cada execução cr
 
 ## Modelo do Banco (BDSD)
 
-`MERCADO_BDSD_HIBRIDO=1` liga o repositório do [DR-BD-002](https://github.com/zzMaverick/BDSD) (DG-72, [BDSD#12](https://github.com/zzMaverick/BDSD/issues/12)). Produtos e ofertas passam a ser lidos do `public`, onde Produtos e Fornecimentos gravam:
+`MERCADO_BDSD_HIBRIDO=1` liga o repositório do [DR-BD-002](https://github.com/zzMaverick/BDSD) (DG-72, [BDSD#12](https://github.com/zzMaverick/BDSD/issues/12)). Produtos e ofertas passam a ser lidos do `public`, onde Produtos e Fornecimentos gravavam em 05/12:
+
+> **Desligado na AWS (DG-72, v0.22).** A Infra não define a variável, e o Mercado recebe produtos e ofertas só pelos eventos. Desde a migração 008 do BDSD, a oferta do fornecedor fica em `fornecimentos.oferta`, e `public.fornecimento` passou a ser a oferta dentro de uma negociação, gravada pela Negociação. A leitura das ofertas abaixo precisa ser revista antes de ligar a variável.
 
 | Dado | De onde vem |
 |---|---|
