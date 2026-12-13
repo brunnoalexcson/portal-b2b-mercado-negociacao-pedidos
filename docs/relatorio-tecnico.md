@@ -371,7 +371,7 @@ Mercado e Pedidos ficam acima da meta de 85%. A Negociação, isolada, não comp
 | `GET /api/v1/mercado/negociacoes` sem token | 401 `TOKEN_INVALIDO` em RFC 7807, com `X-Service-Name: mercado-service` |
 | Fluxo completo autenticado (10/12, pela API) | Venda direta: compra imediata (201) até o pedido em `VENDA_CONCLUIDA` e depois `AGUARDANDO_FRETE`, com o frete aberto na Logística. Leilão: sugestão aberta por demanda acima da oferta, aceite do fornecedor, `LEILAO_DIRETO`, reserva confirmada, lance do comprador e encerramento pela Negociação, com o Mercado em `CONCLUIDA` e o pedido em `VENDA_CONCLUIDA`. IDs no relatório geral do Mercado, seção 13.3 |
 | API de Pedidos por perfil (13/12) | 153 de 153 verificações com 4 personas, 7 contextos e 5 pedidos reais: o comprador vê só o que comprou, o fornecedor vê também o pedido temporário cancelado sem comprador, a transportadora recebe 403 e outra empresa recebe 404; destino com 422, 403, 404, 200 sem versão nova e 409 conforme a ESP. Detalhe em `services/pedidos-service/validacao/testes-manuais-aws-2026-12-13/` |
-| Fluxo completo pelo portal (13/12) | Comprador da Filial: demanda, vitrine, venda direta com compra imediata, pedido em `VENDA_CONCLUIDA` em 1,5 s, destino pela tela de Pedidos e solicitação de frete aberta pela Logística em 0,45 s. Falta a cotação da transportadora e a escolha do frete |
+| Fluxo completo pelo portal (13/12) | Comprador da Filial: demanda, vitrine, venda direta com compra imediata, pedido em `VENDA_CONCLUIDA` em 1,5 s, destino pela tela de Pedidos, solicitação de frete aberta pela Logística em 0,45 s, cotação da transportadora e frete escolhido pela tela, com o pedido em `FRETE_SELECIONADO` e a entrega criada em `AGUARDANDO_COLETA`. Só a entrega não foi conferida |
 
 Desde a noite de 10/12, a API só responde pelo domínio oficial `https://portal-b2b.printf-pedro.com.br` (o ALB direto devolve 403), e o `/health/ready` público não mostra mais o detalhe de cada serviço. No relatório diário do QA de 10/12, o grupo passou nas 27 verificações feitas na AWS.
 
@@ -524,7 +524,7 @@ As ADRs 0001 (dinheiro) e 0002 (leilão conjunto), de 13/11, foram incorporadas 
 | `LEILAO_REVERSO` como modo de negociação | Vitrine pelo menor preço no Mercado | Definição do professor |
 | Quantidades decimais | Inteiras nos três | Colunas `INT` do modelo do banco |
 | Mercado gravar uma tabela `public.mercado` | Não entrou | Decisão do grupo de Banco (BDSD#12) |
-| Fluxo completo validado na AWS | Fluxo validado na AWS até o frete aberto na Logística (10/12 pela API, 13/12 pelo portal); cotação, escolha do frete e entrega ainda não conferidas | Depende da Logística e da transportadora no ambiente |
+| Fluxo completo validado na AWS | Fluxo validado na AWS até o frete selecionado (10/12 pela API e 13/12 pelo portal); a entrega ainda não foi conferida | Depende da Logística e da transportadora no ambiente |
 
 ---
 
@@ -535,7 +535,7 @@ As ADRs 0001 (dinheiro) e 0002 (leilão conjunto), de 13/11, foram incorporadas 
 | Banco de Dados | Migrations que enxugam o schema provisório `mercado`, quando o serviço passar a usar o `public` | Mercado (BDSD#12, fechada em 09/12) |
 | Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Mercado |
 | UX | Telas do Mercado e da Negociação no portal publicado, vistas em 13/12: preço da oferta como "R$ NaN,NaN" (a API devolve o número), demanda nova como "Encerrada" (a API devolve `AGUARDANDO`), fornecedor "—" e data de abertura "NaN" na negociação; o proxy do portal devolve 404/400 onde a API de Pedidos daria 422. A UI-UX#24 foi fechada em 12/12 | Mercado, Negociação e Pedidos |
-| Logística | Conferir na AWS o caminho de `AGUARDANDO_FRETE` até `ENTREGUE` (cotação, escolha do frete e entrega) | Pedidos |
+| Logística | Conferir na AWS a entrega até `ENTREGUE` (o pedido `f3c7115d` tem coleta prevista para 14/12) | Pedidos |
 | Banco de Dados, Infra e Logística | Limpar os dados de teste da AWS; os pedidos de teste do QA já têm frete aberto (issue #63) | Pedidos |
 | QA | Reteste sobre as versões atuais das especificações | Os três |
 
@@ -564,4 +564,4 @@ Resolvida desde 07/12: empresas em `public.empresa` e usuários na AWS (issue #5
 | 1.3 | 13/12/2026 | Negociação: uso de IA (§1.4), testes Node no deploy (§11.1), venda direta na AWS (§11.3 e §14), situação do CA-57 e do CA-58, não atendido pela D61 da ESP v1.15 (§12 e §14), e UI-UX#24 fechada (§16) |
 | 1.4 | 13/12/2026 | Mercado: fluxo completo na AWS em 10/12 (§11.3), prontidão pelo domínio oficial (§13) e limitação de usuários na AWS removida (§14) |
 | 1.5 | 13/12/2026 | Negociação: validação operacional (§11.1), principais decisões da ESP-NEG-001 e destino das ADRs 0001 e 0002 (§12) |
-| 1.6 | 13/12/2026 | Pedidos: uso de IA (§1.4), testes manuais na AWS e fluxo completo pelo portal (§11.3), pendências com UX, Logística e Banco (§16) |
+| 1.6 | 13/12/2026 | Pedidos: uso de IA (§1.4), testes manuais na AWS e fluxo completo pelo portal (§11.3), pendências com UX, Logística e Banco (§16); fluxo até `FRETE_SELECIONADO` |

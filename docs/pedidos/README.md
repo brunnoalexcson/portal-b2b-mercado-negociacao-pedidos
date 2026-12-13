@@ -14,7 +14,7 @@ O serviço registra o pedido que bloqueia o estoque de uma oferta durante a nego
 | Contratos de eventos | Schemas JSON 2020-12 e exemplos para os 14 tópicos consumidos e publicados. |
 | Código (`services/pedidos-service/`) | 11 tópicos consumidos, API-01 a API-07, outbox e DLT. Grava no modelo do BDSD, sem migração própria na AWS. |
 | Testes | 129 testes e 46 testes Node do cliente de UX, aprovados no deploy. O QA aprovou o Pedidos (39 de 39 critérios). |
-| AWS | Em 13/12, 153 de 153 verificações da API por perfil e um fluxo completo pelo portal (demanda → venda direta → `VENDA_CONCLUIDA` → destino → frete aberto na Logística). Relatório em [`testes-manuais-aws-2026-12-13`](../../services/pedidos-service/validacao/testes-manuais-aws-2026-12-13/relatorio.md). |
+| AWS | Em 13/12, 153 de 153 verificações da API por perfil e um fluxo completo pelo portal (demanda → venda direta → `VENDA_CONCLUIDA` → destino → cotação → `FRETE_SELECIONADO`). Relatório em [`testes-manuais-aws-2026-12-13`](../../services/pedidos-service/validacao/testes-manuais-aws-2026-12-13/relatorio.md). |
 
 ## Documentos
 
@@ -68,6 +68,6 @@ Pedidos não consome eventos do Mercado. O pedido temporário nasce sem comprado
 | Grupo | Pendência |
 |---|---|
 | UX | Tela de Pedidos ligada à API e funcionando; nas telas do Mercado e da Negociação, preço e data aparecem como "NaN" e a demanda nova como "Encerrada". O proxy do portal devolve 404/400 onde a API daria 422 |
-| Logística | Conferir na AWS o caminho de `AGUARDANDO_FRETE` até `ENTREGUE` (cotação, escolha do frete e entrega) |
+| Logística | Conferir na AWS a entrega até `ENTREGUE` (o pedido `f3c7115d` tem coleta prevista para 14/12) |
 | Banco de Dados, Infra e Logística | Limpar os dados de teste da AWS; os pedidos de teste do QA já têm frete aberto (issue #63) |
 | Professor | Nota fiscal e cancelamento manual fora da v1; prazo para o comprador informar o destino |

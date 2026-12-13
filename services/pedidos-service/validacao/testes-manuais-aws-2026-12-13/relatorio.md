@@ -7,13 +7,14 @@
 Arquivos desta pasta:
 
 - `testar-pedidos-aws.ps1`: roteiro em PowerShell. Pede a senha de cada persona com entrada oculta e testa a API por perfil. Por padrão não grava nada; só grava com `-GravarDestino`.
+- `cotar-frete.ps1`: envia, como transportadora, uma cotação para uma solicitação de frete. Também pede a senha com entrada oculta.
 - `resultados-pedidos-aws-2026-12-10.json` e `resultados-pedidos-aws-2026-12-13.json`: as respostas de cada rodada, sem tokens.
 
 ## Resumo
 
 - **API de Pedidos:** 153 de 153 verificações passaram em 13/12, com 4 personas em 7 contextos e 5 pedidos reais. Em 10/12 tinham passado 95 de 95, com o servidor ainda vazio.
 - **Tela de Pedidos do portal:** usa a API real desde 12/12 (UI-UX#24 e kit-infra#19). Lista, filtro, paginação, detalhe, histórico e envio de destino funcionam.
-- **Fluxo completo pelo portal:** demanda → venda direta → pedido em `VENDA_CONCLUIDA` em 1,5 s → destino → solicitação de frete aberta na Logística. Faltam a cotação da transportadora e a escolha do frete.
+- **Fluxo completo pelo portal:** demanda → venda direta → pedido em `VENDA_CONCLUIDA` em 1,5 s → destino → solicitação de frete na Logística → cotação da transportadora → frete escolhido pelo comprador → pedido em `FRETE_SELECIONADO`. Só a entrega (`ENTREGUE`) não foi conferida, porque a coleta está prevista para 14/12.
 - **Nenhuma falha no Pedidos.** Os problemas encontrados ficam nas telas do Mercado e da Negociação (UX) e estão na seção 5.
 
 ## 1. API de Pedidos por perfil (13/12, chamada direta com token do Identity)
@@ -65,12 +66,13 @@ O pedido temporário que ficou sem venda (`b4670168`, negociação `8ce67585`) p
 | 4. Pedido | Pedidos | `f3c7115d`: v1 `CRIADO` com reserva pendente → v2 reserva confirmada (+1,0 s) → v3 `VENDA_CONCLUIDA` (+0,5 s). 1.000 kg, R$ 100,00, carga GRANEL |
 | 5. Destino pela tela | Pedidos | Anápolis/GO, entrega em 20/12 → v4 `AGUARDANDO_FRETE` |
 | 6. Solicitação de frete | Fretes | A Logística abriu a `d89feeec` 0,45 s depois: 67,5 km, coleta em 14/12 |
-| 7. Cotação e escolha do frete | Fretes | Pendente: nenhuma transportadora cotou ainda |
+| 7. Cotação | Transportadora (`cotar-frete.ps1`) | 201: cotação `361b8fa1` de R$ 150,00, 4 dias úteis, entrega em 18/12 |
+| 8. Escolha do frete | Fretes (comparação de cotações) | Escolhida pela tela; a Logística criou a entrega `0f9b652b` em `AGUARDANDO_COLETA` |
+| 9. Pedido | Pedidos | v5 `FRETE_SELECIONADO`, 15 min depois do destino, com cotação, preço, prazo, entrega prevista e `entregaId` no detalhe |
 
 ## 4. Pendências do fluxo
 
-- **Frete do `f3c7115d`:** falta a transportadora cotar e o comprador escolher a cotação. A escolha leva o pedido a `FRETE_SELECIONADO`, como já aconteceu com o `0ae0a84f` em 10/12.
-- **Entrega (`ENTREGUE`):** nenhum pedido chegou a esse estado na AWS. Depende de a Logística concluir uma entrega.
+- **Entrega (`ENTREGUE`):** nenhum pedido chegou a esse estado na AWS. O `f3c7115d` tem coleta prevista para 14/12 e entrega para 18/12, com o relógio da Logística em tempo real. Quando a Logística concluir a entrega, o pedido deve passar a `ENTREGUE`.
 
 ## 5. Problemas encontrados e responsáveis
 
@@ -79,6 +81,7 @@ O pedido temporário que ficou sem venda (`b4670168`, negociação `8ce67585`) p
 | O preço da oferta aparece como "R$ NaN,NaN / t", embora a API do Mercado devolva `preco: 100` | Vitrine e tela da negociação | UX |
 | A demanda recém-criada aparece como "Encerrada", embora a API devolva `situacao: AGUARDANDO` | Vitrine | UX |
 | Na tela da negociação, o fornecedor aparece como "—" e a abertura como "NaN/NaN/NaN" | Negociação do Mercado | UX |
+| Depois da escolha, o aviso diz "Frete escolhida por você" | Comparação de cotações | UX (texto) |
 | `GET /api/pedidos/abc` volta 404 do portal; um corpo que não é JSON no destino volta 400 do portal. Nos dois casos a API daria 422 | Proxy do portal | UX (baixa prioridade) |
 | O destino "Goiania/AP" foi aceito num pedido de teste: a API valida a UF, mas não confere a cidade com a UF | API de Pedidos | Só registro, porque a ESP não pede essa conferência |
 | Os pedidos de teste do QA já têm frete aberto, então a limpeza da #63 precisa começar pela Logística | Ambiente | Logística e Banco |
