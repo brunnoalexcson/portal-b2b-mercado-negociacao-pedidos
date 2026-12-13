@@ -2,11 +2,11 @@
 
 Responsável: Daniel Junio. Porta `8107`, rotas `/api/v1/pedidos`, schema PostgreSQL `pedidos`, role `svc_pedidos`.
 
-Situação atualizada em 12/12/2026, com a ESP-PED-001 v2.4. O [guia de integração com UX](integracao/ux.md) descreve como as telas consomem a API.
+Situação atualizada em 13/12/2026, com a ESP-PED-001 v2.4. O [guia de integração com UX](integracao/ux.md) descreve como as telas consomem a API.
 
 O serviço registra o pedido que bloqueia o estoque de uma oferta durante a negociação e acompanha esse pedido até a entrega. Quando um leilão ou uma negociação direta abre, nasce um **pedido temporário, sem comprador**, para cada oferta. Esse pedido reserva o estoque no Fornecimento. No fechamento, Pedidos efetiva os pedidos vendidos (`VENDA_CONCLUIDA`, com comprador e valor rateado) e cancela os demais. Depois da venda, o comprador informa o destino, a Logística cota e seleciona o frete, e a entrega encerra o pedido.
 
-## Situação em 12/12/2026
+## Situação em 13/12/2026
 
 | Item | Situação |
 |---|---|
@@ -14,7 +14,7 @@ O serviço registra o pedido que bloqueia o estoque de uma oferta durante a nego
 | Contratos de eventos | Schemas JSON 2020-12 e exemplos para os 14 tópicos consumidos e publicados. |
 | Código (`services/pedidos-service/`) | 11 tópicos consumidos, API-01 a API-07, outbox e DLT. Grava no modelo do BDSD, sem migração própria na AWS. |
 | Testes | 129 testes e 46 testes Node do cliente de UX, aprovados no deploy. O QA aprovou o Pedidos (39 de 39 critérios). |
-| AWS | Venda direta conferida em 10/12 até `AGUARDANDO_FRETE`, com o frete aberto na Logística. |
+| AWS | Em 13/12, 153 de 153 verificações da API por perfil e um fluxo completo pelo portal (demanda → venda direta → `VENDA_CONCLUIDA` → destino → frete aberto na Logística). Relatório em [`testes-manuais-aws-2026-12-13`](../../services/pedidos-service/validacao/testes-manuais-aws-2026-12-13/relatorio.md). |
 
 ## Documentos
 
@@ -67,7 +67,7 @@ Pedidos não consome eventos do Mercado. O pedido temporário nasce sem comprado
 
 | Grupo | Pendência |
 |---|---|
-| Negociação e Mercado | Rodar o leilão de ponta a ponta na AWS (issue #60) |
-| Logística | Conferir na AWS o caminho de `AGUARDANDO_FRETE` até `ENTREGUE` |
-| Banco de Dados e Infra | Limpar os dados de teste da AWS (issue #63) |
+| UX | Tela de Pedidos ligada à API e funcionando; nas telas do Mercado e da Negociação, preço e data aparecem como "NaN" e a demanda nova como "Encerrada". O proxy do portal devolve 404/400 onde a API daria 422 |
+| Logística | Conferir na AWS o caminho de `AGUARDANDO_FRETE` até `ENTREGUE` (cotação, escolha do frete e entrega) |
+| Banco de Dados, Infra e Logística | Limpar os dados de teste da AWS; os pedidos de teste do QA já têm frete aberto (issue #63) |
 | Professor | Nota fiscal e cancelamento manual fora da v1; prazo para o comprador informar o destino |

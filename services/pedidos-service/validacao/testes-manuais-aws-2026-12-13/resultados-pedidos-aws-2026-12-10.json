@@ -1,0 +1,2150 @@
+﻿{
+    "executadoEm":  "2026-12-10T11:04:42.4333330-03:00",
+    "contextos":  [
+                      {
+                          "persona":  "vendedor@b2b.com",
+                          "tenant":  "01a252e8-916d-744b-b6bf-d228c4f2a53e",
+                          "nome":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                          "scope":  "SUPPLIER",
+                          "qtdPedidos":  0
+                      },
+                      {
+                          "persona":  "administrador@b2b.com",
+                          "tenant":  "01a252e8-916d-744b-b6bf-d228c4f2a53e",
+                          "nome":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                          "scope":  "BUYER",
+                          "qtdPedidos":  0
+                      },
+                      {
+                          "persona":  "administrador@b2b.com",
+                          "tenant":  "01a252e8-916d-744b-b6bf-d228c4f2a53e",
+                          "nome":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                          "scope":  "SUPPLIER",
+                          "qtdPedidos":  0
+                      },
+                      {
+                          "persona":  "administrador@b2b.com",
+                          "tenant":  "01a252e8-916d-744b-b6bf-d228c4f2a53e",
+                          "nome":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                          "scope":  "TENANT_ADMIN",
+                          "qtdPedidos":  0
+                      },
+                      {
+                          "persona":  "transportador@b2b.com",
+                          "tenant":  "01a252e8-96bc-7a41-af46-0a68654a42ab",
+                          "nome":  "transportador@b2b.com/Transportadora B2B Integracao/CARRIER",
+                          "scope":  "CARRIER",
+                          "qtdPedidos":  0
+                      },
+                      {
+                          "persona":  "comprador@b2b.com",
+                          "tenant":  "01a252e8-941f-778c-a344-2ad17f8dd09e",
+                          "nome":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                          "scope":  "BUYER",
+                          "qtdPedidos":  0
+                      },
+                      {
+                          "persona":  "comprador@b2b.com",
+                          "tenant":  "01a252e8-916d-744b-b6bf-d228c4f2a53e",
+                          "nome":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                          "scope":  "BUYER",
+                          "qtdPedidos":  0
+                      }
+                  ],
+    "resultados":  [
+                       {
+                           "contexto":  "vendedor@b2b.com",
+                           "teste":  "login",
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "campos":  [
+                                                       "access_token",
+                                                       "token_type",
+                                                       "expires_in",
+                                                       "refresh_token",
+                                                       "refresh_expires_in",
+                                                       "user",
+                                                       "available_contexts"
+                                                   ],
+                                        "contextos":  [
+                                                          {
+                                                              "group_id":  "01a252e8-8ec3-7171-9a0d-95d2c351492c",
+                                                              "group_name":  "Grupo B2B Integracao",
+                                                              "tenant_id":  "01a252e8-916d-744b-b6bf-d228c4f2a53e",
+                                                              "cnpj":  "59082491000100",
+                                                              "legal_name":  "Matriz B2B Integracao",
+                                                              "branch_type":  "HQ",
+                                                              "is_owner":  false,
+                                                              "can_view_group":  false,
+                                                              "available_scopes":  [
+                                                                                       "SUPPLIER"
+                                                                                   ],
+                                                              "roles":  [
+                                                                            "SUPPLIER_SALES"
+                                                                        ]
+                                                          }
+                                                      ]
+                                    }
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com",
+                           "teste":  "lista com token sem contexto",
+                           "esperado":  "403",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos",
+                           "envio":  null,
+                           "status":  403,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Acesso negado",
+                                        "status":  403,
+                                        "codigo":  "CONTEXTO_NAO_SELECIONADO",
+                                        "detail":  "Selecione um contexto de empresa válido.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "5422cfeaa2658df9301bf01cc409bf15",
+                                        "timestamp":  "2026-12-10T14:03:46.800Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "switch-context",
+                           "status":  200,
+                           "ok":  true
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com",
+                           "teste":  "login",
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "campos":  [
+                                                       "access_token",
+                                                       "token_type",
+                                                       "expires_in",
+                                                       "refresh_token",
+                                                       "refresh_expires_in",
+                                                       "user",
+                                                       "available_contexts"
+                                                   ],
+                                        "contextos":  [
+                                                          {
+                                                              "group_id":  "01a252e8-8ec3-7171-9a0d-95d2c351492c",
+                                                              "group_name":  "Grupo B2B Integracao",
+                                                              "tenant_id":  "01a252e8-916d-744b-b6bf-d228c4f2a53e",
+                                                              "cnpj":  "59082491000100",
+                                                              "legal_name":  "Matriz B2B Integracao",
+                                                              "branch_type":  "HQ",
+                                                              "is_owner":  true,
+                                                              "can_view_group":  true,
+                                                              "available_scopes":  [
+                                                                                       "BUYER",
+                                                                                       "SUPPLIER",
+                                                                                       "TENANT_ADMIN"
+                                                                                   ],
+                                                              "roles":  [
+                                                                            "BUYER_OPERATOR",
+                                                                            "GROUP_MANAGER",
+                                                                            "SUPPLIER_SALES"
+                                                                        ]
+                                                          }
+                                                      ]
+                                    }
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com",
+                           "teste":  "lista com token sem contexto",
+                           "esperado":  "403",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos",
+                           "envio":  null,
+                           "status":  403,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Acesso negado",
+                                        "status":  403,
+                                        "codigo":  "CONTEXTO_NAO_SELECIONADO",
+                                        "detail":  "Selecione um contexto de empresa válido.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "493282b6a0b538639e1ea672bfba25f7",
+                                        "timestamp":  "2026-12-10T14:04:00.787Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "switch-context",
+                           "status":  200,
+                           "ok":  true
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "switch-context",
+                           "status":  200,
+                           "ok":  true
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "switch-context",
+                           "status":  200,
+                           "ok":  true
+                       },
+                       {
+                           "contexto":  "transportador@b2b.com",
+                           "teste":  "login",
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "campos":  [
+                                                       "access_token",
+                                                       "token_type",
+                                                       "expires_in",
+                                                       "refresh_token",
+                                                       "refresh_expires_in",
+                                                       "user",
+                                                       "available_contexts"
+                                                   ],
+                                        "contextos":  [
+                                                          {
+                                                              "group_id":  "01a252e8-8ec3-7171-9a0d-95d2c351492c",
+                                                              "group_name":  "Grupo B2B Integracao",
+                                                              "tenant_id":  "01a252e8-96bc-7a41-af46-0a68654a42ab",
+                                                              "cnpj":  "74085616000149",
+                                                              "legal_name":  "Transportadora B2B Integracao",
+                                                              "branch_type":  "HQ",
+                                                              "is_owner":  false,
+                                                              "can_view_group":  false,
+                                                              "available_scopes":  [
+                                                                                       "CARRIER"
+                                                                                   ],
+                                                              "roles":  [
+                                                                            "CARRIER_DISPATCHER"
+                                                                        ]
+                                                          }
+                                                      ]
+                                    }
+                       },
+                       {
+                           "contexto":  "transportador@b2b.com",
+                           "teste":  "lista com token sem contexto",
+                           "esperado":  "403",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos",
+                           "envio":  null,
+                           "status":  403,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Acesso negado",
+                                        "status":  403,
+                                        "codigo":  "CONTEXTO_NAO_SELECIONADO",
+                                        "detail":  "Selecione um contexto de empresa válido.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "18b1db6345d7096ee57898ee10c2bc6a",
+                                        "timestamp":  "2026-12-10T14:04:12.500Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "transportador@b2b.com/Transportadora B2B Integracao/CARRIER",
+                           "teste":  "switch-context",
+                           "status":  200,
+                           "ok":  true
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com",
+                           "teste":  "login",
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "campos":  [
+                                                       "access_token",
+                                                       "token_type",
+                                                       "expires_in",
+                                                       "refresh_token",
+                                                       "refresh_expires_in",
+                                                       "user",
+                                                       "available_contexts"
+                                                   ],
+                                        "contextos":  [
+                                                          {
+                                                              "group_id":  "01a252e8-8ec3-7171-9a0d-95d2c351492c",
+                                                              "group_name":  "Grupo B2B Integracao",
+                                                              "tenant_id":  "01a252e8-941f-778c-a344-2ad17f8dd09e",
+                                                              "cnpj":  "77554421000199",
+                                                              "legal_name":  "Filial B2B Integracao",
+                                                              "branch_type":  "BRANCH",
+                                                              "is_owner":  false,
+                                                              "can_view_group":  true,
+                                                              "available_scopes":  [
+                                                                                       "BUYER"
+                                                                                   ],
+                                                              "roles":  [
+                                                                            "BUYER_OPERATOR"
+                                                                        ]
+                                                          },
+                                                          {
+                                                              "group_id":  "01a252e8-8ec3-7171-9a0d-95d2c351492c",
+                                                              "group_name":  "Grupo B2B Integracao",
+                                                              "tenant_id":  "01a252e8-916d-744b-b6bf-d228c4f2a53e",
+                                                              "cnpj":  "59082491000100",
+                                                              "legal_name":  "Matriz B2B Integracao",
+                                                              "branch_type":  "HQ",
+                                                              "is_owner":  false,
+                                                              "can_view_group":  true,
+                                                              "available_scopes":  [
+                                                                                       "BUYER"
+                                                                                   ],
+                                                              "roles":  [
+                                                                            "BUYER_OPERATOR"
+                                                                        ]
+                                                          }
+                                                      ]
+                                    }
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com",
+                           "teste":  "lista com token sem contexto",
+                           "esperado":  "403",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos",
+                           "envio":  null,
+                           "status":  403,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Acesso negado",
+                                        "status":  403,
+                                        "codigo":  "CONTEXTO_NAO_SELECIONADO",
+                                        "detail":  "Selecione um contexto de empresa válido.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "f5ab79cd02ebe0833b78ae29fc42a4b8",
+                                        "timestamp":  "2026-12-10T14:04:22.848Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "switch-context",
+                           "status":  200,
+                           "ok":  true
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "switch-context",
+                           "status":  200,
+                           "ok":  true
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "lista size=100",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=CRIADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CRIADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=VENDA_CONCLUIDA",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=VENDA_CONCLUIDA\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=AGUARDANDO_FRETE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=AGUARDANDO_FRETE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=FRETE_SELECIONADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=FRETE_SELECIONADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=ENTREGUE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=ENTREGUE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=CANCELADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CANCELADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=XYZ",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "d9bdb9a8cf2b9ba8a018e0b4a645679b",
+                                        "timestamp":  "2026-12-10T14:04:25.477Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "paginacao page=1 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "paginacao page=2 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=2\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  2,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "paginacao size=101",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?size=101",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "ddb780dccca03ea7b40066962f357d83",
+                                        "timestamp":  "2026-12-10T14:04:26.001Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "paginacao page=0",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=0",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "cffac9ae52e06af08a082f8a539378b9",
+                                        "timestamp":  "2026-12-10T14:04:26.174Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "ID invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/abc",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos/abc",
+                                        "correlationId":  "12543981802fd23a6aef9ea50df3defe",
+                                        "timestamp":  "2026-12-10T14:04:26.350Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "ID inexistente",
+                           "esperado":  "404",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/2b22bad5-9a2a-4040-a177-0bd4ff8669ac",
+                           "envio":  null,
+                           "status":  404,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Não encontrado",
+                                        "status":  404,
+                                        "codigo":  "PEDIDO_NAO_ENCONTRADO",
+                                        "detail":  "Pedido não encontrado.",
+                                        "instance":  "/api/v1/pedidos/2b22bad5-9a2a-4040-a177-0bd4ff8669ac",
+                                        "correlationId":  "5eccfbc12455c9b391650d862a3c0251",
+                                        "timestamp":  "2026-12-10T14:04:26.524Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "vendedor@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "destino por nao-comprador (id aleatorio)",
+                           "esperado":  "403",
+                           "metodo":  "PUT",
+                           "path":  "/api/v1/pedidos/5bc8e7cc-92bf-41be-96ba-2dfc97521058/destino",
+                           "envio":  "{\"cidade\":\"Anapolis\",\"uf\":\"GO\"}",
+                           "status":  403,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Acesso negado",
+                                        "status":  403,
+                                        "codigo":  "ACESSO_NEGADO",
+                                        "detail":  "Você não tem permissão para esta operação.",
+                                        "instance":  "/api/v1/pedidos/5bc8e7cc-92bf-41be-96ba-2dfc97521058/destino",
+                                        "correlationId":  "1f563d08eb53aa2ef5ab87e3672d9fcb",
+                                        "timestamp":  "2026-12-10T14:04:26.857Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "lista size=100",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=CRIADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CRIADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=VENDA_CONCLUIDA",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=VENDA_CONCLUIDA\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=AGUARDANDO_FRETE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=AGUARDANDO_FRETE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=FRETE_SELECIONADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=FRETE_SELECIONADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=ENTREGUE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=ENTREGUE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=CANCELADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CANCELADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=XYZ",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "48a8b8194b0f5ef298c757e72fde33fe",
+                                        "timestamp":  "2026-12-10T14:04:29.086Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "paginacao page=1 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "paginacao page=2 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=2\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  2,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "paginacao size=101",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?size=101",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "ba917c687245a2bd277f60eff5c41c15",
+                                        "timestamp":  "2026-12-10T14:04:29.620Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "paginacao page=0",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=0",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "a7b646e341d752690a4d8186433ee2d4",
+                                        "timestamp":  "2026-12-10T14:04:29.794Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "ID invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/abc",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos/abc",
+                                        "correlationId":  "32e36526c467797a42447dd41c851b7c",
+                                        "timestamp":  "2026-12-10T14:04:29.967Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "ID inexistente",
+                           "esperado":  "404",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/4aa5c333-2ca7-4d70-8556-56fa335763e5",
+                           "envio":  null,
+                           "status":  404,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Não encontrado",
+                                        "status":  404,
+                                        "codigo":  "PEDIDO_NAO_ENCONTRADO",
+                                        "detail":  "Pedido não encontrado.",
+                                        "instance":  "/api/v1/pedidos/4aa5c333-2ca7-4d70-8556-56fa335763e5",
+                                        "correlationId":  "24a93e266f875752f329231591541c53",
+                                        "timestamp":  "2026-12-10T14:04:30.146Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "lista size=100",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=CRIADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CRIADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=VENDA_CONCLUIDA",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=VENDA_CONCLUIDA\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=AGUARDANDO_FRETE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=AGUARDANDO_FRETE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=FRETE_SELECIONADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=FRETE_SELECIONADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=ENTREGUE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=ENTREGUE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status=CANCELADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CANCELADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "filtro status invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=XYZ",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "f232f1eae7fe28bf172567b99d100bc8",
+                                        "timestamp":  "2026-12-10T14:04:31.996Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "paginacao page=1 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "paginacao page=2 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=2\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  2,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "paginacao size=101",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?size=101",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "22ccb1b3161c5200f301bc2f87623633",
+                                        "timestamp":  "2026-12-10T14:04:32.530Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "paginacao page=0",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=0",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "f8eddca51c0e00a6a2a9bddb1963247d",
+                                        "timestamp":  "2026-12-10T14:04:32.704Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "ID invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/abc",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos/abc",
+                                        "correlationId":  "96c766b4fba78c80ce8a96cd9ef9936f",
+                                        "timestamp":  "2026-12-10T14:04:32.878Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "ID inexistente",
+                           "esperado":  "404",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/24703750-c0b1-4461-85a2-15a617153b4b",
+                           "envio":  null,
+                           "status":  404,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Não encontrado",
+                                        "status":  404,
+                                        "codigo":  "PEDIDO_NAO_ENCONTRADO",
+                                        "detail":  "Pedido não encontrado.",
+                                        "instance":  "/api/v1/pedidos/24703750-c0b1-4461-85a2-15a617153b4b",
+                                        "correlationId":  "95e0a166059383330a5b2af6937f39ff",
+                                        "timestamp":  "2026-12-10T14:04:33.054Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/SUPPLIER",
+                           "teste":  "destino por nao-comprador (id aleatorio)",
+                           "esperado":  "403",
+                           "metodo":  "PUT",
+                           "path":  "/api/v1/pedidos/be5a7b33-22f1-4a1c-83ed-d6913dee20be/destino",
+                           "envio":  "{\"cidade\":\"Anapolis\",\"uf\":\"GO\"}",
+                           "status":  403,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Acesso negado",
+                                        "status":  403,
+                                        "codigo":  "ACESSO_NEGADO",
+                                        "detail":  "Você não tem permissão para esta operação.",
+                                        "instance":  "/api/v1/pedidos/be5a7b33-22f1-4a1c-83ed-d6913dee20be/destino",
+                                        "correlationId":  "9f7026ae52fcf5f348d342e3ea34d9fc",
+                                        "timestamp":  "2026-12-10T14:04:33.391Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "lista size=100",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "filtro status=CRIADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CRIADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "filtro status=VENDA_CONCLUIDA",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=VENDA_CONCLUIDA\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "filtro status=AGUARDANDO_FRETE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=AGUARDANDO_FRETE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "filtro status=FRETE_SELECIONADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=FRETE_SELECIONADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "filtro status=ENTREGUE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=ENTREGUE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "filtro status=CANCELADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CANCELADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "filtro status invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=XYZ",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "35a084917dc8527d41caa7e5ed93f3d0",
+                                        "timestamp":  "2026-12-10T14:04:35.583Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "paginacao page=1 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "paginacao page=2 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=2\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  2,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "paginacao size=101",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?size=101",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "e0ef3b0c454f211e4a2f932883ac67b9",
+                                        "timestamp":  "2026-12-10T14:04:36.126Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "paginacao page=0",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=0",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "245ad5e79785e5ec17e199acaa939d41",
+                                        "timestamp":  "2026-12-10T14:04:36.299Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "ID invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/abc",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos/abc",
+                                        "correlationId":  "d7588227b0f640c47eef172e96812378",
+                                        "timestamp":  "2026-12-10T14:04:36.472Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "ID inexistente",
+                           "esperado":  "404",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/4da6c442-7a6e-4885-b2b9-57fdc9c8076a",
+                           "envio":  null,
+                           "status":  404,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Não encontrado",
+                                        "status":  404,
+                                        "codigo":  "PEDIDO_NAO_ENCONTRADO",
+                                        "detail":  "Pedido não encontrado.",
+                                        "instance":  "/api/v1/pedidos/4da6c442-7a6e-4885-b2b9-57fdc9c8076a",
+                                        "correlationId":  "f8a90fab1e3a7159afd14929785af9e0",
+                                        "timestamp":  "2026-12-10T14:04:36.650Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "administrador@b2b.com/Matriz B2B Integracao/TENANT_ADMIN",
+                           "teste":  "destino por nao-comprador (id aleatorio)",
+                           "esperado":  "403",
+                           "metodo":  "PUT",
+                           "path":  "/api/v1/pedidos/ffe73a7e-c39b-4822-b4ef-0b847ef66fd9/destino",
+                           "envio":  "{\"cidade\":\"Anapolis\",\"uf\":\"GO\"}",
+                           "status":  403,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Acesso negado",
+                                        "status":  403,
+                                        "codigo":  "ACESSO_NEGADO",
+                                        "detail":  "Você não tem permissão para esta operação.",
+                                        "instance":  "/api/v1/pedidos/ffe73a7e-c39b-4822-b4ef-0b847ef66fd9/destino",
+                                        "correlationId":  "ad60f6a4f0419d1fd1ec2f6fb2beb9c8",
+                                        "timestamp":  "2026-12-10T14:04:36.994Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "transportador@b2b.com/Transportadora B2B Integracao/CARRIER",
+                           "teste":  "lista (transportadora)",
+                           "esperado":  "403",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos",
+                           "envio":  null,
+                           "status":  403,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Acesso negado",
+                                        "status":  403,
+                                        "codigo":  "ACESSO_NEGADO",
+                                        "detail":  "Você não tem permissão para esta operação.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "29db546a20fa9bfcb6d9ad40219daa00",
+                                        "timestamp":  "2026-12-10T14:04:37.494Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "transportador@b2b.com/Transportadora B2B Integracao/CARRIER",
+                           "teste":  "detalhe (transportadora)",
+                           "esperado":  "403",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/e38c9af0-e2ec-4992-b21f-420bbb8ec9c7",
+                           "envio":  null,
+                           "status":  403,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Acesso negado",
+                                        "status":  403,
+                                        "codigo":  "ACESSO_NEGADO",
+                                        "detail":  "Você não tem permissão para esta operação.",
+                                        "instance":  "/api/v1/pedidos/e38c9af0-e2ec-4992-b21f-420bbb8ec9c7",
+                                        "correlationId":  "799dfe70ee617e9ac1d89d559e16739e",
+                                        "timestamp":  "2026-12-10T14:04:38.002Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "lista size=100",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "filtro status=CRIADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CRIADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "filtro status=VENDA_CONCLUIDA",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=VENDA_CONCLUIDA\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "filtro status=AGUARDANDO_FRETE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=AGUARDANDO_FRETE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "filtro status=FRETE_SELECIONADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=FRETE_SELECIONADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "filtro status=ENTREGUE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=ENTREGUE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "filtro status=CANCELADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CANCELADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "filtro status invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=XYZ",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "b4ddfb777a7fad91be2bf788df392196",
+                                        "timestamp":  "2026-12-10T14:04:40.290Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "paginacao page=1 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "paginacao page=2 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=2\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  2,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "paginacao size=101",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?size=101",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "f0948753c945d7cd06c9817274a84794",
+                                        "timestamp":  "2026-12-10T14:04:40.828Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "paginacao page=0",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=0",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "f391d88f41bcfd6f0fe1761297d3fed2",
+                                        "timestamp":  "2026-12-10T14:04:41.011Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "ID invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/abc",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos/abc",
+                                        "correlationId":  "88169f973165cc8df84be9685ddf81f9",
+                                        "timestamp":  "2026-12-10T14:04:41.185Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Filial B2B Integracao/BUYER",
+                           "teste":  "ID inexistente",
+                           "esperado":  "404",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/ba615b4a-4d9f-4787-910e-1cd922311d5f",
+                           "envio":  null,
+                           "status":  404,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Não encontrado",
+                                        "status":  404,
+                                        "codigo":  "PEDIDO_NAO_ENCONTRADO",
+                                        "detail":  "Pedido não encontrado.",
+                                        "instance":  "/api/v1/pedidos/ba615b4a-4d9f-4787-910e-1cd922311d5f",
+                                        "correlationId":  "e65120c3445c9b5bacff61d2a68a6933",
+                                        "timestamp":  "2026-12-10T14:04:41.362Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "lista size=100",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=CRIADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CRIADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=VENDA_CONCLUIDA",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=VENDA_CONCLUIDA\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=AGUARDANDO_FRETE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=AGUARDANDO_FRETE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=FRETE_SELECIONADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=FRETE_SELECIONADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=ENTREGUE",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=ENTREGUE\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status=CANCELADO",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=CANCELADO\u0026size=100",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  100,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "filtro status invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?status=XYZ",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "2fa6ed6e43c765e4ec17a5306026bfe8",
+                                        "timestamp":  "2026-12-10T14:04:43.245Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "paginacao page=1 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=1\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  1,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "paginacao page=2 size=1",
+                           "esperado":  "200",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=2\u0026size=1",
+                           "envio":  null,
+                           "status":  200,
+                           "ok":  true,
+                           "body":  {
+                                        "items":  [
+
+                                                  ],
+                                        "page":  2,
+                                        "size":  1,
+                                        "total":  0
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "paginacao size=101",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?size=101",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "51556776bcbee3028d68ee3c22b1e47c",
+                                        "timestamp":  "2026-12-10T14:04:43.787Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "paginacao page=0",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos?page=0",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "3deeff820c7266b095b5f4cea1bfbb43",
+                                        "timestamp":  "2026-12-10T14:04:43.969Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "ID invalido",
+                           "esperado":  "422",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/abc",
+                           "envio":  null,
+                           "status":  422,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Entrada inválida",
+                                        "status":  422,
+                                        "codigo":  "VALIDACAO_INVALIDA",
+                                        "detail":  "Os dados da requisição são inválidos.",
+                                        "instance":  "/api/v1/pedidos/abc",
+                                        "correlationId":  "4e0309eeb712b4237c3fc688fd08fb90",
+                                        "timestamp":  "2026-12-10T14:04:44.146Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "comprador@b2b.com/Matriz B2B Integracao/BUYER",
+                           "teste":  "ID inexistente",
+                           "esperado":  "404",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos/d7e0ccc4-f5ed-4eb1-b1be-68fec3dc41d9",
+                           "envio":  null,
+                           "status":  404,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Não encontrado",
+                                        "status":  404,
+                                        "codigo":  "PEDIDO_NAO_ENCONTRADO",
+                                        "detail":  "Pedido não encontrado.",
+                                        "instance":  "/api/v1/pedidos/d7e0ccc4-f5ed-4eb1-b1be-68fec3dc41d9",
+                                        "correlationId":  "2f39769775022d2d04081b283090c716",
+                                        "timestamp":  "2026-12-10T14:04:44.322Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "sem login",
+                           "teste":  "lista sem token",
+                           "esperado":  "401",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos",
+                           "envio":  null,
+                           "status":  401,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Não autenticado",
+                                        "status":  401,
+                                        "codigo":  "TOKEN_INVALIDO",
+                                        "detail":  "Token de acesso ausente ou inválido.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "d1981552e822938961f33454093c17ac",
+                                        "timestamp":  "2026-12-10T14:04:44.497Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "token adulterado",
+                           "teste":  "lista com assinatura invalida",
+                           "esperado":  "401",
+                           "metodo":  "GET",
+                           "path":  "/api/v1/pedidos",
+                           "envio":  null,
+                           "status":  401,
+                           "ok":  true,
+                           "body":  {
+                                        "type":  "about:blank",
+                                        "title":  "Não autenticado",
+                                        "status":  401,
+                                        "codigo":  "TOKEN_INVALIDO",
+                                        "detail":  "Token de acesso ausente ou inválido.",
+                                        "instance":  "/api/v1/pedidos",
+                                        "correlationId":  "4f7014ebe9f0c9abd310beb4936c09b8",
+                                        "timestamp":  "2026-12-10T14:04:44.671Z"
+                                    },
+                           "raw":  null
+                       },
+                       {
+                           "contexto":  "destino",
+                           "teste":  "sem pedido VENDA_CONCLUIDA sem destino para testar",
+                           "ok":  null
+                       }
+                   ]
+}
