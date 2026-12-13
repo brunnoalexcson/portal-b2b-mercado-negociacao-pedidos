@@ -14,7 +14,7 @@ from starlette.responses import Response
 
 from app import contratos
 from app.contratos import MAX_QUANTIDADE, UUID_TEXTO, EventoInvalido
-from app.dominio import ErroMercado, Idempotencia, Mercado
+from app.dominio import MAX_DURACAO_MINUTOS, ErroMercado, Idempotencia, Mercado
 from app.jsonio import dumps, fingerprint, loads
 from app.portas import ChavesPublicas, Clock, EventBus, MercadoRepositorio, RepositorioIndisponivel
 
@@ -57,6 +57,10 @@ ERROS = {
     "PRECO_ACIMA_DO_MAXIMO": (422, "Entrada inválida", "O preço da oferta é maior que o preço máximo da demanda."),
     "QUANTIDADE_ACIMA_DO_SALDO": (422, "Entrada inválida", "A quantidade é maior que o saldo negociável da demanda."),
     "QUANTIDADE_INDISPONIVEL": (422, "Entrada inválida", "A quantidade é maior que o disponível livre da oferta."),
+    "DURACAO_EM_MINUTOS_NAO_PERMITIDA": (
+        422, "Entrada inválida",
+        "A duração em minutos só vale no primeiro aceite e quando ele já fecha o lote, ou seja, quando a empresa "
+        "é a única fornecedora elegível do produto. Reenvie sem duracaoLeilaoMinutos (use duracaoLeilaoHoras)."),
     "ERRO_INTERNO": (500, "Erro interno", "Não foi possível processar a requisição."),
     "DEPENDENCIA_INDISPONIVEL": (503, "Serviço indisponível", "Uma dependência necessária está indisponível."),
 }
@@ -223,9 +227,9 @@ def quantidade(valor):
         _invalida()
 
 
-def duracao_leilao(valor) -> int | None:
-    """DG-70: inteiro de 1 a MAX_DURACAO_HORAS (`null` é inválido); o campo ausente usa a duração padrão."""
-    if isinstance(valor, bool) or not isinstance(valor, int) or not 1 <= valor <= MAX_DURACAO_HORAS:
+def duracao_leilao(valor, maximo: int = MAX_DURACAO_HORAS) -> int | None:
+    """DG-70 e DG-73: inteiro de 1 ao máximo (`null` é inválido); o campo ausente usa a duração padrão."""
+    if isinstance(valor, bool) or not isinstance(valor, int) or not 1 <= valor <= maximo:
         _invalida()
     return valor
 
@@ -267,10 +271,10 @@ def _processar(request: Request, escopos, acao, corpo: bytes) -> Response:
 def _rotas() -> APIRouter:
     rota = APIRouter(prefix=PREFIXO)
 
-    def corpo_openapi(obrigatorios, propriedades):
+    def corpo_openapi(obrigatorios, propriedades, **extras):
         return {"requestBody": {"required": True, "content": {"application/json": {"schema": {
             "type": "object", "additionalProperties": False, "required": list(obrigatorios),
-            "properties": propriedades}}}}}
+            "properties": propriedades, **extras}}}}}
 
     id_schema = {"type": "string", "format": "uuid"}
     qtd_schema = {"type": "integer", "minimum": 1, "maximum": int(MAX_QUANTIDADE)}
@@ -359,18 +363,32 @@ def _rotas() -> APIRouter:
 
     @rota.post("/sugestoes-leilao/{sugestaoId}/aceites", status_code=201, openapi_extra=corpo_openapi(
         ("fornecimentoId", "quantidade"), {"fornecimentoId": id_schema, "quantidade": qtd_schema,
-                                           "duracaoLeilaoHoras": {"type": "integer", "minimum": 1,
-                                                                  "maximum": MAX_DURACAO_HORAS}}))
+                                           "duracaoLeilaoHoras": {
+                                               "type": "integer", "minimum": 1, "maximum": MAX_DURACAO_HORAS,
+                                               "description": "Duração do leilão em horas (DG-70). Só vale no "
+                                                              "aceite que abre a janela; sem ela, 24 h."},
+                                           "duracaoLeilaoMinutos": {
+                                               "type": "integer", "minimum": 1, "maximum": MAX_DURACAO_MINUTOS,
+                                               "description": (
+                                                   "Duração em minutos, para demonstração (DG-73). Nunca junto com "
+                                                   "duracaoLeilaoHoras. Só vale no primeiro aceite e quando ele já "
+                                                   "fecha o lote (empresa única fornecedora elegível); senão, 422 "
+                                                   "DURACAO_EM_MINUTOS_NAO_PERMITIDA.")}},
+        **{"not": {"required": ["duracaoLeilaoHoras", "duracaoLeilaoMinutos"]}}))
     async def aceitar(request: Request, sugestaoId: str):
         def acao(ctx, ator, bruto):
             sugestao = validar_uuid(sugestaoId)
             chave = chave_idempotencia(request)
-            dados = ler_corpo(bruto, ("fornecimentoId", "quantidade"), ("duracaoLeilaoHoras",))
+            dados = ler_corpo(bruto, ("fornecimentoId", "quantidade"), ("duracaoLeilaoHoras", "duracaoLeilaoMinutos"))
+            if "duracaoLeilaoHoras" in dados and "duracaoLeilaoMinutos" in dados:
+                _invalida()   # DG-73: horas ou minutos, nunca os dois
             oferta_id, qtd = validar_id(dados["fornecimentoId"]), quantidade(dados["quantidade"])
             duracao = duracao_leilao(dados["duracaoLeilaoHoras"]) if "duracaoLeilaoHoras" in dados else None
+            minutos = (duracao_leilao(dados["duracaoLeilaoMinutos"], MAX_DURACAO_MINUTOS)
+                       if "duracaoLeilaoMinutos" in dados else None)
             caminho = f"{PREFIXO}/sugestoes-leilao/{sugestao}/aceites"
             resposta = ctx.mercado.aceitar(ator.empresa, sugestao, oferta_id, qtd, request.state.correlacao,
-                                           idempotencia(ator, "POST", caminho, chave, dados), duracao)
+                                           idempotencia(ator, "POST", caminho, chave, dados), duracao, minutos)
             return json_response(resposta, 201)
         return await executar(request, "/api/v1/mercado/sugestoes-leilao/{sugestaoId}/aceites", FORNECEDOR,
                               acao, com_corpo=True)

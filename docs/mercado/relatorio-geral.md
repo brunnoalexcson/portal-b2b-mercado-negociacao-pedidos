@@ -4,7 +4,7 @@
 **Sistema:** Portal B2B Distribuído (disciplina de Sistemas Distribuídos, 2026)  
 **Serviço:** `mercado-service` (matching engine)  
 **Responsável:** Brunno Alexcson  
-**Especificação:** ESP-MRC-001 v0.22  
+**Especificação:** ESP-MRC-001 v0.23  
 **Código:** commit `b72f304` da `main` (06/12), usado na versão de 07/12; depois dele, o serviço mudou em `86e2667` (cliente HTTP para as telas do portal) e `d006b70` (mensagens de 404 e 422, v0.21)  
 **Data:** 07/12/2026 (situação atualizada em 12/12/2026)  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos> (`services/mercado-service` e `docs/mercado`)
@@ -66,7 +66,7 @@ Nos dois casos, quem conduz a negociação depois é a Negociação. O Mercado r
 | Saúde, prontidão e métricas | RF-16 |
 | Erros inesperados no formato único | RF-17 |
 
-São 17 RFs, 35 regras de negócio (RN), 11 RNFs e 59 critérios de aceitação (CA-01 a CA-59), todos rastreados na matriz do §12 da ESP.
+São 17 RFs, 35 regras de negócio (RN), 11 RNFs e 60 critérios de aceitação (CA-01 a CA-60), todos rastreados na matriz do §12 da ESP.
 
 ### 1.3 Fora do escopo
 
@@ -527,11 +527,12 @@ O workflow [`deploy-mercado.yml`](https://github.com/brunnoalexcson/portal-b2b-m
 | `test_kafka_seguranca.py` | `SASL_SSL`, sem expor a senha | 11 |
 | `test_dominio.py` | Contas puras: valor, incremento, participação, gatilho, lote | 10 |
 | `test_telemetria.py` | `traceparent` e métricas | 5 |
-| `test_duracao_leilao.py` | Duração escolhida pelo fornecedor (PROF-13) | 4 |
+| `test_duracao_leilao.py` | Duração escolhida pelo fornecedor (PROF-13) e duração em minutos (DG-73) | 11 |
+| `test_duracao_minutos_postgres.py` | Duração em minutos com PostgreSQL real: fim gravado e recusa sem nada gravado | 4 |
 | `test_fluxo_real.py` | Fluxo com gateway, duas réplicas e Redpanda: direta com entrega repetida, lote que fecha e publica, DLT | 4 |
 | `test_migracoes.py` | Versão da migração igual à exigida pela prontidão | 1 |
 
-Com os casos parametrizados, são **260 testes**. Com PostgreSQL, **256 passam**; os 4 do fluxo real só rodam no `compose.demo.yml`, onde também passam. Os testes do Mercado no `main` foram rodados de novo em 07/12. A suíte roda dentro do pipeline: sem ela verde, nada vai para a AWS.
+Com os casos parametrizados, são **271 testes**. Com PostgreSQL, **267 passam**; os 4 do fluxo real só rodam no `compose.demo.yml`, onde também passam. Os testes do Mercado no `main` foram rodados de novo em 07/12. A suíte roda dentro do pipeline: sem ela verde, nada vai para a AWS.
 
 Em 07/12 também se conferiu que a migration 011 do BDSD gera o mesmo schema do Alembic 0003. A comparação foi feita com `pg_dump` num PostgreSQL real e deu idêntica. A suíte de aceitação, rodando com o repositório real conectado como `svc_mercado` sobre a 011, deu o mesmo resultado, teste a teste, que sobre o schema do Alembic.
 
@@ -695,7 +696,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 - **Contexto:** em 27/11 o professor pediu que a duração pudesse ser padrão ou escolhida pelo fornecedor (PROF-13).
 - **Decisão:** o primeiro aceite pode trazer `duracaoLeilaoHoras` (inteiro de 1 a 999.999). Sem ele, vale `LEILAO_DURACAO_HORAS` (24). T2 = T1 + duração. Os aceites seguintes não mudam a duração.
 - **Alternativas:** duração fixa; escolha por votação dos fornecedores.
-- **Consequências:** o `encerraEm` vai no `leilao_iniciado`, e a Negociação encerra em T2.
+- **Consequências:** o `encerraEm` vai no `leilao_iniciado`, e a Negociação encerra em T2. Para demonstrar o fim de um leilão na apresentação, a v0.23 aceita também `duracaoLeilaoMinutos` (1 a 59), só no primeiro aceite e quando ele já fecha o lote, isto é, com um único fornecedor elegível (DG-73). Com vários fornecedores, vale a duração em horas, porque a coluna da sugestão no banco do grupo de Banco só guarda horas inteiras.
 - **Evidência:** migração `0002_duracao_leilao.py`; `tests/test_duracao_leilao.py`.
 - **Situação:** Confirmada pelo professor.
 
@@ -937,7 +938,7 @@ Resolvidas desde 07/12: usuários e empresas na AWS (Identity-Service#40 e issue
 
 ## 18. Referências
 
-- ESP-MRC-001 v0.22: [`docs/mercado/requisitos.md`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/blob/main/docs/mercado/requisitos.md)
+- ESP-MRC-001 v0.23: [`docs/mercado/requisitos.md`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/blob/main/docs/mercado/requisitos.md)
 - Contratos de eventos: [`docs/mercado/contratos/`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/tree/main/docs/mercado/contratos)
 - README do serviço: [`services/mercado-service/README.md`](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/blob/main/services/mercado-service/README.md)
 - Especificações parceiras: ESP-NEG-001 (Negociação), ESP-PED-001 (Pedidos), ESP-FRN-001 e ESP-PRD-001 (Fornecimento e Produtos)
@@ -981,6 +982,7 @@ Resolvidas desde 07/12: usuários e empresas na AWS (Identity-Service#40 e issue
 | 0.20 | 06/12/2026 | Deploy com Trivy e *rolling update* |
 | 0.21 | 10/12/2026 | Mensagens de 404/422 e nota de propagação por evento (issue #62 do QA) |
 | 0.22 | 12/12/2026 | Situação atualizada: fluxo completo na AWS (venda direta e leilão), leitura do `public` desligada (DG-72) e dependências com Infra, Banco e UX fechadas |
+| 0.23 | 13/12/2026 | Duração do leilão em minutos para demonstração, só com um fornecedor elegível (DG-73, ADR-008) |
 
 | Commit | Data | Mudança no código |
 |---|---|---|

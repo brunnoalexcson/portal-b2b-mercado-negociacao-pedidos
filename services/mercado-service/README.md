@@ -1,6 +1,6 @@
 # Mercado (Matching Engine) do Portal B2B
 
-Implementação da [ESP-MRC-001 v0.22](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas, atualizadas pelos eventos (a leitura de produtos e ofertas do `public` do Banco, com `MERCADO_BDSD_HIBRIDO=1`, fica desligada na AWS), calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
+Implementação da [ESP-MRC-001 v0.23](../../docs/mercado/requisitos.md). O serviço mantém cópias locais de produtos, ofertas e demandas, atualizadas pelos eventos (a leitura de produtos e ofertas do `public` do Banco, com `MERCADO_BDSD_HIBRIDO=1`, fica desligada na AWS), calcula o balanço por produto e define o modo de negociação. Quando o comprador pede, abre uma negociação direta; quando a demanda supera a oferta, forma um leilão em lote a partir da sugestão aceita pelos fornecedores. Publica `modo_negociacao_definido`, `leilao_iniciado` e `mercado.dlt`.
 
 ## Estrutura
 
@@ -96,6 +96,7 @@ O script publica no Kafka 1 produto, a oferta X (8.00 × 60), a oferta Y (7.50 �
 **9. Aceites fechando o lote:**
 - Com o **Fornecedor X**: `POST /api/v1/mercado/sugestoes-leilao/{sugestaoId}/aceites` com o corpo "Aceite (Fornecedor X)". Resposta `201` com `situacao` `EM_FORMACAO`, `quantidadeNoLote` 60, `janelaEncerraEm` uma hora depois e `duracaoLeilaoHoras` 48: o primeiro fornecedor escolheu um leilão de 48 h (sem o campo, vale o padrão de 24 h; DG-70).
 - Com o **Fornecedor Y**: a mesma rota com o corpo "Aceite (Fornecedor Y)". Resposta `201` com `situacao` `CONVERTIDA` e o `negociacaoId` do leilão. Os dois fornecedores elegíveis estão no lote, por isso ele fecha na hora (RN-21).
+- Leilão em minutos (DG-73): quando o fornecedor é o único elegível do produto, o aceite pode trazer `"duracaoLeilaoMinutos": 3` no lugar de `duracaoLeilaoHoras`. O lote fecha na hora e o leilão termina 3 minutos depois, o que permite mostrar o fim na apresentação. Com outros fornecedores elegíveis, ou num aceite que não é o primeiro, a resposta é `422 DURACAO_EM_MINUTOS_NAO_PERMITIDA` e nada é gravado.
 - Opcional: `GET /api/v1/mercado/negociacoes/{negociacaoId}` mostra o leilão com `precoInicial` 780.00, `incrementoMinimo` 7.80 e as participações 0.6154 e 0.3846.
 
 **10. Leilão no Console:** em `modo_negociacao_definido` aparece um segundo evento, com `modo` `LEILAO_DIRETO` e `demandas` vazio. Em `leilao_iniciado`, mostre `precoInicial` 780.00, `incrementoMinimo` 7.80, os dois itens com `participacao`, `iniciaEm` e `encerraEm` 48 h depois, a duração escolhida pelo Fornecedor X. Os dois eventos do leilão usam a mesma chave (`negociacaoId`).

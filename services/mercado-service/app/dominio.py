@@ -25,6 +25,7 @@ AGUARDANDO, ATENDIDA, CANCELADA = "AGUARDANDO", "ATENDIDA", "CANCELADA"
 ABERTA, EM_FORMACAO, CONVERTIDA, ENCERRADA = "ABERTA", "EM_FORMACAO", "CONVERTIDA", "ENCERRADA"
 CONCLUIDA, SEM_ACORDO = "CONCLUIDA", "SEM_ACORDO"
 VENDA_DIRETA, LEILAO_DIRETO = "VENDA_DIRETA", "LEILAO_DIRETO"
+MAX_DURACAO_MINUTOS = 59   # DG-73: duração em minutos, de 1 a 59; de 60 em diante, usa-se `duracaoLeilaoHoras`
 SEM_DEMANDA, SEM_OFERTA, OFERTA_SUFICIENTE, DEMANDA_EXCEDENTE = (
     "SEM_DEMANDA", "SEM_OFERTA", "OFERTA_SUFICIENTE", "DEMANDA_EXCEDENTE")
 
@@ -194,6 +195,7 @@ class _Operacao:
     eventos: list = field(default_factory=list)
     bloqueados: set = field(default_factory=set)
     ids_bloqueados: set = field(default_factory=set)
+    duracao_minutos: int | None = None   # DG-73: só no aceite que abre a janela e fecha o lote
 
 
 class Mercado:
@@ -321,7 +323,8 @@ class Mercado:
             "precoInicial": preco_inicial,
             "incrementoMinimo": incremento_minimo(preco_inicial, self.config.leilao_incremento_minimo_percentual),
             "sugestaoId": sugestao["sugestaoId"], "iniciaEm": op.agora,
-            "encerraEm": op.agora + timedelta(hours=self._duracao_leilao(sugestao)),
+            "encerraEm": op.agora + (timedelta(minutes=op.duracao_minutos) if op.duracao_minutos is not None
+                                     else timedelta(hours=self._duracao_leilao(sugestao))),
             "definidaEm": op.agora, "encerradaEm": None, "correlationId": correlacao,
         }
         repo.inserir_negociacao(negociacao)
@@ -929,10 +932,14 @@ class Mercado:
 
     def aceitar(self, empresa: str, sugestao_id: str, fornecimento_id: str, quantidade: Decimal,
                 correlacao: str, idempotencia: Idempotencia | None = None,
-                duracao_horas: int | None = None) -> dict:
+                duracao_horas: int | None = None, duracao_minutos: int | None = None) -> dict:
+        if duracao_minutos is not None and (
+                duracao_horas is not None or isinstance(duracao_minutos, bool)
+                or not isinstance(duracao_minutos, int) or not 1 <= duracao_minutos <= MAX_DURACAO_MINUTOS):
+            raise ErroMercado("VALIDACAO_INVALIDA")   # DG-73: a mesma regra da API, também para quem chama o domínio
         repo = self.repo
         with repo.transacao():
-            op = _Operacao(self.agora(), correlacao)
+            op = _Operacao(self.agora(), correlacao, duracao_minutos=duracao_minutos)
             sugestao = repo.obter_sugestao(sugestao_id)
             if sugestao is None:
                 raise ErroMercado("SUGESTAO_NAO_ENCONTRADA")
@@ -957,9 +964,13 @@ class Mercado:
                 raise ErroMercado("ACEITE_JA_REGISTRADO")
             if quantidade > disponivel_livre(oferta, self._comprometido(sugestao)):
                 raise ErroMercado("QUANTIDADE_INDISPONIVEL")
+            if duracao_minutos is not None and sugestao["situacao"] != ABERTA:
+                # DG-73: só o primeiro aceite define a duração; a recusa vem antes de gravar e de fechar o lote
+                raise ErroMercado("DURACAO_EM_MINUTOS_NAO_PERMITIDA")
             repo.salvar_aceite({"sugestaoId": sugestao_id, "fornecimentoId": fornecimento_id,
                                 "fornecedorId": empresa, "quantidade": quantidade, "aceitoEm": op.agora})
-            if sugestao["situacao"] == ABERTA:
+            primeiro = sugestao["situacao"] == ABERTA
+            if primeiro:
                 # DG-70: só o aceite que abre a janela define a duração do leilão; nos seguintes, ela é ignorada.
                 sugestao.update(situacao=EM_FORMACAO, correlationId=correlacao, duracaoLeilaoHoras=duracao_horas,
                                 janelaEncerraEm=op.agora + timedelta(minutes=self.config.leilao_janela_adesao_minutos))
@@ -971,7 +982,13 @@ class Mercado:
                 if self._elegiveis(produto_id, sugestao) <= no_lote:
                     self._fechar_lote(op, sugestao)
                     sugestao = repo.obter_sugestao(sugestao_id)
+            if duracao_minutos is not None and not (primeiro and sugestao["situacao"] == CONVERTIDA):
+                # DG-73: os minutos não ficam guardados até o T1; sem o lote fechado agora, tudo é desfeito
+                raise ErroMercado("DURACAO_EM_MINUTOS_NAO_PERMITIDA")
             corpo = self._projecao_sugestao(sugestao, empresa, op.agora)
+            corpo["duracaoLeilaoMinutos"] = duracao_minutos
+            if duracao_minutos is not None:
+                corpo["duracaoLeilaoHoras"] = None
             self._memorizar(idempotencia, corpo, None, op.agora)
             self._publicar(op)
             return corpo
