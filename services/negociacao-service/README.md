@@ -191,7 +191,7 @@ O [override do Compose](compose.negociacao.yml) troca o build de `app1-negociaca
 
 ## Deploy na AWS (ambiente de integração do kit)
 
-O workflow `.github/workflows/deploy-negociacao.yml`, na raiz do repositório do grupo, segue o modelo do kit, como o do Pedidos. Ele constrói a imagem `runtime` a partir de `services/negociacao-service` e publica em `app1` e `app2` a cada push na `main` que mexa nessa pasta. Também dá para rodar manualmente, em **Actions → Run workflow**.
+O workflow `.github/workflows/deploy-negociacao.yml`, na raiz do repositório do grupo, segue o modelo do kit, como o do Pedidos. Ele roda os testes, constrói a imagem `runtime` a partir de `services/negociacao-service`, varre a imagem com o Trivy e publica primeiro na `app1` e depois na `app2`, a cada push na `main` que mexa nessa pasta ou em `docs/negociacao/contratos`. Também dá para rodar manualmente, em **Actions → Run workflow**.
 
 O container lê as variáveis que o `docker-compose.aws.yml` do kit injeta: `DATABASE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `PORT` e as cinco de segurança do Kafka (`KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` e `KAFKA_SSL_CAFILE`).
 
