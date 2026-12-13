@@ -4,7 +4,7 @@
 **Sistema:** Portal B2B Distribuído (disciplina de Sistemas Distribuídos, 2026)  
 **Serviços:** `mercado-service` (8105), `negociacao-service` (8106) e `pedidos-service` (8107)  
 **Integrantes:** Brunno Alexcson (Mercado), Caio Almeida Oliveira (Negociação/Leilão), Daniel Junio (Pedidos)  
-**Especificações:** ESP-MRC-001 v0.22, ESP-NEG-001 v1.14, ESP-PED-001 v2.4  
+**Especificações:** ESP-MRC-001 v0.22, ESP-NEG-001 v1.15, ESP-PED-001 v2.4  
 **Data:** 07/12/2026  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos>
 
@@ -63,6 +63,8 @@ O grupo cobre o meio do fluxo do portal: do momento em que oferta e demanda exis
 ### 1.4 Uso de inteligência artificial
 
 No **Mercado**, o responsável (Brunno Alexcson) usou o modelo **Claude Opus 5.5**, da Anthropic, na especificação (ESP-MRC-001), no código e nos testes do `mercado-service` e na revisão e análise das issues. As decisões de negócio, a revisão do que a IA produziu e os commits ficaram com o responsável. O detalhe está no [relatório geral do Mercado](mercado/relatorio-geral.md), seção 1.4.
+
+Na **Negociação/Leilão**, o responsável (Caio Almeida Oliveira) usou o modelo **Claude Opus 5.5**, da Anthropic, pelo Claude Code, na especificação (ESP-NEG-001), no código e nos testes do `negociacao-service`, nos roteiros de validação (`validacao/`) e na análise das issues e das migrações do grupo de Banco. Em algumas rodadas de validação no Docker, tarefas foram repassadas a um modelo **Gemini**, do Google, pela CLI `agy`. As decisões de negócio (registradas na ESP), a revisão do que a IA produziu e os commits ficaram com o responsável; o que foi gerado passou pela suíte automatizada (seção 11.1) e pela avaliação do grupo de Teste e Qualidade (seção 11.2).
 
 ---
 
@@ -337,7 +339,7 @@ Nenhum serviço roda migração na AWS.
 | Serviço | Testes (com os parametrizados) | Resultado em 07/12 |
 |---|---|---|
 | Mercado | 260 | 256 aprovados com PostgreSQL; 4 só rodam no compose de demonstração, onde também passam |
-| Negociação | 234 | Em 10/12: 218 aprovados sem banco e 16 de fluxo real no compose de demonstração, também na CI do deploy |
+| Negociação | 234, mais 46 testes Node do cliente de UX | Em 10/12: 218 aprovados sem banco e 16 de fluxo real no compose de demonstração, também na CI do deploy |
 | Pedidos | 129, mais 46 testes Node do cliente de UX | Todos aprovados no deploy (relatório de Pedidos, seção 13) |
 
 **O que os testes cobrem:**
@@ -364,7 +366,7 @@ Mercado e Pedidos ficam acima da meta de 85%. A Negociação, isolada, não comp
 |---|---|
 | `GET /health/ready?full=true` no ALB | `READY`: os três serviços `HTTP 200`, banco UP, Redpanda 3/3 brokers |
 | `GET /api/v1/mercado/negociacoes` sem token | 401 `TOKEN_INVALIDO` em RFC 7807, com `X-Service-Name: mercado-service` |
-| Fluxo completo autenticado | Não executado: sem usuários e empresas no ambiente novo (seção 14) |
+| Fluxo completo autenticado | Não executado em 07/12: sem usuários e empresas no ambiente novo. Em 10/12, a venda direta passou pelo gateway (seção 14) |
 
 ---
 
@@ -372,7 +374,7 @@ Mercado e Pedidos ficam acima da meta de 85%. A Negociação, isolada, não comp
 
 As decisões de cada serviço estão nas especificações:
 - **Mercado:** DG-01 a DG-72 na ESP-MRC-001, resumidas em ADRs no relatório do Mercado;
-- **Negociação:** D1 a D60 na ESP-NEG-001;
+- **Negociação:** D1 a D61 na ESP-NEG-001;
 - **Pedidos:** ADR-001 a ADR-026 no relatório de Pedidos.
 
 Aqui ficam as decisões que envolvem o grupo inteiro.
@@ -477,10 +479,10 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 
 | Item | Efeito |
 |---|---|
-| Sem usuários e empresas (`public.empresa`) no ambiente novo da AWS | O fluxo autenticado de ponta a ponta não roda na AWS; foi demonstrado no compose local |
+| Fluxo autenticado na AWS só na venda direta | Com empresas e usuários na AWS desde 10/12, a venda direta com compra imediata passou pelo gateway (#60); o leilão de ponta a ponta não foi executado lá e foi demonstrado no compose local |
 | Schemas `mercado` e `negociacao` provisórios | Parte dos dados repete o `public`. No `mercado`, até as migrations que o grupo de Banco vai fazer (BDSD#12); no `negociacao`, a Negociação enxuga depois da apresentação e o Banco aplica a migração (BDSD#13) |
 | Id da oferta diferente no `public.fornecimento` e nos eventos | A Negociação grava a ligação entre os dois ids em `fornecimentos.fornecimento_oferta` (D60); o `INSERT` nessa tabela para o `svc_negociacao` veio na migração 019 do Banco, em 10/12 |
-| Dois critérios de tempo da Negociação abertos | Fechamento do leilão e p95 de leitura acima do limite no ambiente do QA |
+| p95 de leitura da Negociação acima do limite sob carga (NEG-CA-58, não atendido; D61 da ESP) | No modelo do Banco, medido em 10/12 na demo local: lances com p95 de 93 ms e nenhum 5xx, mas leituras com p95 de 1,18 s no roteiro completo do k6 e de 502 a 611 ms num ciclo curto só de leituras (200 usuários por 30 s). Sem carga, a lista leva de 16 a 41 ms e o detalhe de 5 a 8 ms, o que aponta para espera sob carga (provavelmente o pool de 5 conexões por réplica); a causa não foi confirmada. No NEG-CA-57, a retomada depois de religar as réplicas passou a contar do `/health/ready` e ficou em 0,3 s (1,6 a 2,3 s contando do comando); o encerramento com as réplicas no ar não foi medido de novo no modelo do Banco |
 | Teste de carga não executado na AWS | Sem medida de desempenho com muitos usuários no ambiente real |
 | Token revogado aceito até expirar | Validação local do token nos três |
 | Outbox, eventos processados e auditoria sem limpeza | As tabelas crescem com o uso |
@@ -505,7 +507,7 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 |---|---|---|
 | Banco de Dados | Migrations que enxugam o schema provisório `mercado`, quando o serviço passar a usar o `public` | Mercado (BDSD#12, fechada em 09/12) |
 | Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Mercado |
-| UX | Confirmar no portal publicado as telas do Mercado e da Negociação, ligadas à API real em 11/12 (as do Pedidos, em 10/12), para fechar a UI-UX#24 | Mercado e Negociação |
+| UX | Confirmar no portal publicado as telas do Mercado e da Negociação, ligadas à API real em 11/12 (as do Pedidos, em 10/12); a UI-UX#24 foi fechada pelo UX em 12/12 | Mercado e Negociação |
 | QA | Reteste sobre as versões atuais das especificações | Os três |
 
 Resolvida desde 07/12: empresas em `public.empresa` e usuários na AWS (issue #55 e Identity-Service#40 fechadas; logins de comprador e vendedor funcionando em 10/12).
@@ -530,3 +532,4 @@ Resolvida desde 07/12: empresas em `public.empresa` e usuários na AWS (issue #5
 | 1.0 | 07/12/2026 | Primeira versão do relatório do grupo, consolidando os três serviços |
 | 1.1 | 09/12/2026 | Ligação entre o `public.fornecimento` e a oferta gravada pela Negociação (D60) |
 | 1.2 | 10/12/2026 | Negociação: testes de 10/12, parecer do QA pelo relatório final de 07/12 e `INSERT` do vínculo aplicado pelo Banco; enxugar o schema `negociacao` passa a ser tarefa da Negociação (§14 e §16) |
+| 1.3 | 13/12/2026 | Negociação: uso de IA (§1.4), testes Node no deploy (§11.1), venda direta na AWS (§11.3 e §14), situação do CA-57 e do CA-58, não atendido pela D61 da ESP v1.15 (§12 e §14), e UI-UX#24 fechada (§16) |
