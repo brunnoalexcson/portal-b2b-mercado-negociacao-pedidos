@@ -358,13 +358,15 @@ Nenhum serviço roda migração na AWS.
 
 Mercado e Pedidos ficam acima da meta de 85%. A Negociação, isolada, não comprova a meta (limite inferior de 80,1% no relatório do QA); os três serviços juntos, sim (154 de 161, 95,7%). Os relatórios estão no repositório do QA (`AmandaBfa/AED---Processo-e-Artefato-SD-`, `docs/portal-b2b-mercado-negociacao-pedidos/`).
 
-### 11.3 Ambiente da AWS (07/12/2026)
+### 11.3 Ambiente da AWS (07/12 e 10/12/2026)
 
 | Teste | Resultado |
 |---|---|
 | `GET /health/ready?full=true` no ALB | `READY`: os três serviços `HTTP 200`, banco UP, Redpanda 3/3 brokers |
 | `GET /api/v1/mercado/negociacoes` sem token | 401 `TOKEN_INVALIDO` em RFC 7807, com `X-Service-Name: mercado-service` |
-| Fluxo completo autenticado | Não executado: sem usuários e empresas no ambiente novo (seção 14) |
+| Fluxo completo autenticado (10/12, pela API) | Venda direta: compra imediata (201) até o pedido em `VENDA_CONCLUIDA` e depois `AGUARDANDO_FRETE`, com o frete aberto na Logística. Leilão: sugestão aberta por demanda acima da oferta, aceite do fornecedor, `LEILAO_DIRETO`, reserva confirmada, lance do comprador e encerramento pela Negociação, com o Mercado em `CONCLUIDA` e o pedido em `VENDA_CONCLUIDA`. IDs no relatório geral do Mercado, seção 13.3 |
+
+Desde a noite de 10/12, a API só responde pelo domínio oficial `https://portal-b2b.printf-pedro.com.br` (o ALB direto devolve 403), e o `/health/ready` público não mostra mais o detalhe de cada serviço. No relatório diário do QA de 10/12, o grupo passou nas 27 verificações feitas na AWS.
 
 ---
 
@@ -469,7 +471,7 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 | Métricas | `/metrics` no formato Prometheus, com `http_requests_total` e `http_request_duration_seconds` do kit, mais as métricas próprias de cada serviço (eventos consumidos, outbox pendente) |
 | Rastreio | OpenTelemetry; o `traceparent` segue nos cabeçalhos Kafka de um serviço para o outro |
 | Logs | Com `correlationId` em toda requisição e evento |
-| Prontidão | `/health/ready` confere banco e tópicos; o gateway agrega os três no `/health/ready?full=true` |
+| Prontidão | `/health/ready` de cada serviço confere banco e tópicos; o gateway agrega os serviços, e, desde 10/12, o `/health/ready` público mostra só o resumo |
 
 ---
 
@@ -477,7 +479,6 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 
 | Item | Efeito |
 |---|---|
-| Sem usuários e empresas (`public.empresa`) no ambiente novo da AWS | O fluxo autenticado de ponta a ponta não roda na AWS; foi demonstrado no compose local |
 | Schemas `mercado` e `negociacao` provisórios | Parte dos dados repete o `public`. No `mercado`, até as migrations que o grupo de Banco vai fazer (BDSD#12); no `negociacao`, a Negociação enxuga depois da apresentação e o Banco aplica a migração (BDSD#13) |
 | Id da oferta diferente no `public.fornecimento` e nos eventos | A Negociação grava a ligação entre os dois ids em `fornecimentos.fornecimento_oferta` (D60); o `INSERT` nessa tabela para o `svc_negociacao` veio na migração 019 do Banco, em 10/12 |
 | Dois critérios de tempo da Negociação abertos | Fechamento do leilão e p95 de leitura acima do limite no ambiente do QA |
@@ -530,3 +531,4 @@ Resolvida desde 07/12: empresas em `public.empresa` e usuários na AWS (issue #5
 | 1.0 | 07/12/2026 | Primeira versão do relatório do grupo, consolidando os três serviços |
 | 1.1 | 09/12/2026 | Ligação entre o `public.fornecimento` e a oferta gravada pela Negociação (D60) |
 | 1.2 | 10/12/2026 | Negociação: testes de 10/12, parecer do QA pelo relatório final de 07/12 e `INSERT` do vínculo aplicado pelo Banco; enxugar o schema `negociacao` passa a ser tarefa da Negociação (§14 e §16) |
+| 1.3 | 13/12/2026 | Mercado: fluxo completo na AWS em 10/12 (§11.3), prontidão pelo domínio oficial (§13) e limitação de usuários na AWS removida (§14) |
