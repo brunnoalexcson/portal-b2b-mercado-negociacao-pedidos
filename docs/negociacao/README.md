@@ -8,7 +8,7 @@ O serviço conduz as negociações que o Mercado define: leilões em que comprad
 
 | Item | Situação |
 |---|---|
-| Especificação (ESP-NEG-001 v1.14) | No modelo **ERS-LLM v1.2 do QA** (16 RFs, 63 critérios de aceitação em Gherkin, 24 regras, 12 RNFs). Revisão da v1.7 no gate G1 em [QA#4](https://github.com/AmandaBfa/AED---Processo-e-Artefato-SD-/issues/4); revisão da v1.13 pedida em 10/12; a v1.14 só atualiza situações, sem mudar comportamento |
+| Especificação (ESP-NEG-001 v1.15) | No modelo **ERS-LLM v1.2 do QA** (16 RFs, 63 critérios de aceitação em Gherkin, 24 regras, 12 RNFs). Revisão da v1.7 no gate G1 em [QA#4](https://github.com/AmandaBfa/AED---Processo-e-Artefato-SD-/issues/4); revisão da v1.13 pedida em 10/12; a v1.14 só atualiza situações, e a v1.15 registra o CA-58 como não atendido (D61), sem mudar comportamento |
 | Contratos de eventos | Schemas JSON e exemplos para os 7 tópicos, validados também contra os schemas do Mercado e do Pedidos |
 | Código (`services/negociacao-service/`) | Negociação direta com propostas, compra imediata e expiração; leilão com reservas, recálculo do lote, lances com sigilo e encerramento com rateio; idempotência HTTP e consumo idempotente com DLT. 218 testes automatizados e 16 de fluxo real na demonstração com duas réplicas, Redpanda e PostgreSQL. Swagger em `/docs` com resumo, exemplo e erros por código em cada rota, e botão Authorize; na demonstração, o emissor de tokens de teste fica em `localhost:18107`, a tela web de teste em `localhost:18108` ([telas](telas/README.md)) e o roteiro automatizado em `./demo/apresentar.sh` |
 | AWS | Publicado desde 29/11 e pronto (`/health/ready` 200) desde 07/12, sobre o RDS do grupo de Banco; a última versão (vínculo da oferta) subiu em 10/12 (merge `16f9e9f`). Falta testar o fluxo completo com Mercado e Pedidos ([#41](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/41)) |
@@ -67,7 +67,7 @@ Não consome eventos do Fornecimento, da Demanda nem do Identity. A autenticaç�
 | Grupo | Pendência |
 |---|---|
 | Banco de Dados e Autenticação | Empresas em `public.empresa`: o Identity não vai gravá-las ([zzMaverick/BDSD#27](https://github.com/zzMaverick/BDSD/issues/27)) e o evento `empresa_atualizada` ainda está desligado na AWS ([#58](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/58)); a tabela ainda não tem dono. Sem a empresa, lance e proposta respondem 422 `REFERENCIA_INEXISTENTE` |
-| QA | Revisar a versão atual da ESP-NEG-001 (v1.14) no gate G1 ([QA#4](https://github.com/AmandaBfa/AED---Processo-e-Artefato-SD-/issues/4)) e retestar o CA-60 ([#57](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/57)) |
+| QA | Revisar a versão atual da ESP-NEG-001 (v1.15) no gate G1 ([QA#4](https://github.com/AmandaBfa/AED---Processo-e-Artefato-SD-/issues/4)) e retestar o CA-60 ([#57](https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos/issues/57)) |
 
 ## Pendências da Negociação
 
