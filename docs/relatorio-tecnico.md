@@ -349,6 +349,7 @@ Nenhum serviço roda migração na AWS.
   - o Kafka seguro;
   - um fluxo real com Redpanda, duas réplicas e gateway.
 - **Teste integrado dos três serviços:** foi feito em 28 e 29/11 e está registrado em `services/negociacao-service/validacao/relatorio-integrado.md`.
+- **Validação operacional da Negociação:** feita em 29/11 e repetida em 10/12 no modelo do grupo de Banco, e registrada em `services/negociacao-service/validacao/relatorio-operacional.md`. Em 10/12, com o Redpanda parado, o `/health/ready` passou a 503 em 2,36 s e voltou a 200 em 6,75 s depois de religado; com o PostgreSQL, em 0,23 s e 0,86 s, dentro dos 10 s do RNF-12. O reinício de cada réplica atrás do gateway não teve falha nas chamadas, e o CA-55 (a mesma recusa entregue 5 vezes fecha a venda direta uma vez só) passou.
 
 ### 11.2 Avaliação do grupo de Teste e Qualidade
 
@@ -376,7 +377,7 @@ Desde a noite de 10/12, a API só responde pelo domínio oficial `https://portal
 
 As decisões de cada serviço estão nas especificações:
 - **Mercado:** DG-01 a DG-72 na ESP-MRC-001, resumidas em ADRs no relatório do Mercado;
-- **Negociação:** D1 a D61 na ESP-NEG-001;
+- **Negociação:** D1 a D61 na ESP-NEG-001, com as principais resumidas no fim desta seção;
 - **Pedidos:** ADR-001 a ADR-026 no relatório de Pedidos.
 
 Aqui ficam as decisões que envolvem o grupo inteiro.
@@ -464,6 +465,27 @@ Aqui ficam as decisões que envolvem o grupo inteiro.
 - **Evidência:** `negociacao-service/app/adaptadores/postgres.py`; commits `1e85310` e `a1b59d3`.
 - **Situação:** Aceita (07/12).
 
+### Principais decisões da Negociação/Leilão
+
+As decisões D1 a D61 estão na seção 13 da ESP-NEG-001 ([`docs/negociacao/requisitos.md`](negociacao/requisitos.md)), cada uma com data, autor e motivo; as substituídas continuam lá, marcadas como tal. A tabela resume as que mais definem o serviço. As que envolvem os outros serviços estão nas GRP acima: D35 na GRP-003; D36, D47 e D48 na GRP-004; D44 na GRP-005; D55 e D59 na GRP-007. Todas estão aceitas e implementadas.
+
+| Decisão | O que ficou |
+|---|---|
+| D5 | Dois modos na v1, o leilão (`LEILAO_DIRETO`) e a venda direta (`VENDA_DIRETA`), sem leilão reverso (regra P11 do professor) |
+| D8 | Encerramento automático no prazo, por um agendador idempotente que funciona com duas réplicas e também fecha o que venceu com o serviço parado; sem rota de encerramento manual |
+| D9 | Dinheiro com até 2 casas na API, `Decimal` no código e `NUMERIC(18,4)` no banco, para seguir o `DECIMAL(18,4)` do modelo do grupo de Banco e não perder centavos no rateio. Era a ADR 0001 |
+| D14 | Sigilo: os valores dos lances são visíveis a todos, o nome dos compradores concorrentes aparece como `"OCULTO"` e os fornecedores do leilão veem os nomes |
+| D15 | Leilão conjunto já na v1: várias ofertas do mesmo produto num lote, um pedido temporário por oferta e o valor vencedor rateado entre elas. Era a ADR 0002 |
+| D23 | Todo final publica `negociacao_fechada`; o Pedidos cancela os pedidos temporários que não estão nas alocações, sem tópico de liberação |
+| D28 | O lance é o valor total do lote, e não o preço unitário (regras P5 e P10 do professor); na venda direta, a proposta continua sendo o preço unitário |
+| D32 | Sem regra de "líder": quem tem o melhor lance pode cobrir o próprio lance, respeitando o incremento mínimo |
+| D33 | O Mercado forma o lote pela sugestão de leilão e publica `leilao_iniciado`; a Negociação abre o leilão com o mesmo `negociacaoId` (decisão do grupo) |
+| D43 | Nenhuma proposta da venda direta passa do preço da oferta, como no modelo de ofertas do eBay, o que mantém o resultado dentro do preço máximo que o Mercado conferiu ao abrir a direta |
+| D49 e D50 | A Negociação grava no `public` do grupo de Banco e não cria nem altera tabelas (GRP-006 e GRP-007) |
+| D61 | O CA-58 (p95 de leitura com 200 usuários) fica como não atendido na entrega (seção 14) |
+
+As ADRs 0001 (dinheiro) e 0002 (leilão conjunto), de 13/11, foram incorporadas às D9 e D15 da ESP em 03/12 (commit `4d9947b`), e os arquivos saíram de `docs/negociacao/adr/`.
+
 ---
 
 ## 13. Observabilidade
@@ -535,3 +557,4 @@ Resolvida desde 07/12: empresas em `public.empresa` e usuários na AWS (issue #5
 | 1.2 | 10/12/2026 | Negociação: testes de 10/12, parecer do QA pelo relatório final de 07/12 e `INSERT` do vínculo aplicado pelo Banco; enxugar o schema `negociacao` passa a ser tarefa da Negociação (§14 e §16) |
 | 1.3 | 13/12/2026 | Negociação: uso de IA (§1.4), testes Node no deploy (§11.1), venda direta na AWS (§11.3 e §14), situação do CA-57 e do CA-58, não atendido pela D61 da ESP v1.15 (§12 e §14), e UI-UX#24 fechada (§16) |
 | 1.4 | 13/12/2026 | Mercado: fluxo completo na AWS em 10/12 (§11.3), prontidão pelo domínio oficial (§13) e limitação de usuários na AWS removida (§14) |
+| 1.5 | 13/12/2026 | Negociação: validação operacional (§11.1), principais decisões da ESP-NEG-001 e destino das ADRs 0001 e 0002 (§12) |
