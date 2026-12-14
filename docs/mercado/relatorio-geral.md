@@ -5,8 +5,8 @@
 **Serviço:** `mercado-service` (matching engine)  
 **Responsável:** Brunno Alexcson  
 **Especificação:** ESP-MRC-001 v0.23  
-**Código:** commit `b72f304` da `main` (06/12), usado na versão de 07/12; depois dele, o serviço mudou em `86e2667` (cliente HTTP para as telas do portal) e `d006b70` (mensagens de 404 e 422, v0.21)  
-**Data:** 07/12/2026 (situação atualizada em 12/12/2026)  
+**Código:** commit `3ca1fff` da `main` (13/12); a última mudança no código do serviço é a `0c38e19` (duração do leilão em minutos, v0.23)  
+**Data:** 07/12/2026 (versão final em 14/12/2026)  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos> (`services/mercado-service` e `docs/mercado`)
 
 ---
@@ -532,7 +532,7 @@ O workflow [`deploy-mercado.yml`](https://github.com/brunnoalexcson/portal-b2b-m
 | `test_fluxo_real.py` | Fluxo com gateway, duas réplicas e Redpanda: direta com entrega repetida, lote que fecha e publica, DLT | 4 |
 | `test_migracoes.py` | Versão da migração igual à exigida pela prontidão | 1 |
 
-Com os casos parametrizados, são **271 testes**. Com PostgreSQL, **267 passam**; os 4 do fluxo real só rodam no `compose.demo.yml`, onde também passam. Os testes do Mercado no `main` foram rodados de novo em 07/12. A suíte roda dentro do pipeline: sem ela verde, nada vai para a AWS.
+Com os casos parametrizados, são **271 testes**. Com PostgreSQL, **267 passam**; os 4 do fluxo real só rodam no `compose.demo.yml`, onde também passam. Sem PostgreSQL, 243 passam e 28 ficam para os ambientes com banco. Os testes do Mercado no `main` foram rodados de novo em 14/12, no commit `3ca1fff`. A suíte roda dentro do pipeline: sem ela verde, nada vai para a AWS.
 
 Em 07/12 também se conferiu que a migration 011 do BDSD gera o mesmo schema do Alembic 0003. A comparação foi feita com `pg_dump` num PostgreSQL real e deu idêntica. A suíte de aceitação, rodando com o repositório real conectado como `svc_mercado` sobre a 011, deu o mesmo resultado, teste a teste, que sobre o schema do Alembic.
 
@@ -566,6 +566,20 @@ Em 07/12 não foi possível testar na AWS o fluxo autenticado nem uma negociaç�
 
 No relatório diário do QA de 10/12, o grupo passou nas 27 verificações automáticas feitas na AWS.
 
+#### Fluxo completo pelo portal (14/12/2026)
+
+Feito pelas telas do portal publicado, com o vendedor da Matriz e o comprador da Filial. Só o aceite com minutos foi pela API, porque o formulário ainda não tinha o campo.
+
+| Passo | Resultado |
+|---|---|
+| Produto "Café conilon em grão CN-2614" (KG) e oferta da Matriz de 80 kg a R$ 38,00 | Balanço com 80 kg de oferta e `SEM_DEMANDA`; oferta na vitrine. Produto `2d504629-1c5e-48e2-a6aa-b4a00dc2031d` |
+| Demanda de 20 kg (`7f971a7e-b152-4d49-ad24-a635844eb7ad`) | `OFERTA_SUFICIENTE` (80 × 20) e oferta apta |
+| Venda direta de 20 kg com compra imediata | Venda fechada pela Negociação, R$ 760,00, estoque confirmado e pedido criado. Negociação `cdd6439c-4f6f-4110-9e6a-27603cb194a2` |
+| Demanda de 120 kg (`8b608353-ac5a-4d45-b7dd-aaaad7a4d2be`) | `DEMANDA_EXCEDENTE` (oferta 60 × demanda 120) e sugestão `91ac5870-ac37-4e11-865b-d9f5c3bbcb40` visível ao vendedor |
+| Aceite de 60 kg com `duracaoLeilaoMinutos = 3` (API-11) | `CONVERTIDA` na resposta, com `duracaoLeilaoMinutos` 3 e `duracaoLeilaoHoras` nulo: o lote fechou no aceite (único fornecedor elegível). Leilão `f9a30b6b-b692-4eeb-9ca3-bfdee7bd85c8`, preço inicial R$ 2.280,00 e incremento de R$ 22,80 |
+| Lances da Filial (R$ 2.280,00 e R$ 2.400,00) e fim dos 3 min | Encerrado com venda pela Negociação às 13h14; `CONCLUIDA` no Mercado; pedido de R$ 2.400,00; saldo da demanda de 120 para 60 e balanço `SEM_OFERTA` |
+| Aceite em minutos pela tela, depois da UI-UX#35 | Produto "Café em grão RB-4827": lote de 80 kg a R$ 150,00/kg, preço inicial R$ 12.000,00, incremento R$ 120,00 e encerramento 3 min depois do aceite |
+
 ### 13.4 Requisitos não funcionais
 
 | RNF | Requisito | Situação |
@@ -584,7 +598,7 @@ No relatório diário do QA de 10/12, o grupo passou nas 27 verificações autom
 
 ### 13.5 Demonstração
 
-O `compose.demo.yml` sobe o serviço com gateway, duas réplicas e Redpanda. O `demo/popular.py` publica os eventos dos parceiros no formato combinado: produtos, ofertas e demandas. Com isso, a vitrine, o balanço, a sugestão, o lote e o `leilao_iniciado` podem ser mostrados sem depender dos outros serviços, como pede a regra de demonstração do professor. As telas do grupo de UX seguem o contrato da API do Mercado com dados fictícios.
+O `compose.demo.yml` sobe o serviço com gateway, duas réplicas e Redpanda. O `demo/popular.py` publica os eventos dos parceiros no formato combinado: produtos, ofertas e demandas. Com isso, a vitrine, o balanço, a sugestão, o lote e o `leilao_iniciado` podem ser mostrados sem depender dos outros serviços, como pede a regra de demonstração do professor. No portal publicado, as telas do grupo de UX usam a API real do Mercado desde 11/12 (commit `0caf4f5` do portal), com os campos corrigidos e o aceite em minutos desde 14/12 (UI-UX#35, commit `e161846`).
 
 ---
 
@@ -898,7 +912,8 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 
 | Item | Motivo | Efeito |
 |---|---|---|
-| Fluxo autenticado não testado na AWS | Os usuários de demonstração do Identity não existem no RDS novo; os dados dependem dos serviços reais de Produtos, Fornecimento e Demanda | Na AWS só foram conferidos a prontidão, o roteamento e a autenticação sem token |
+| Produtos gravados direto no banco, fora da API de Produtos | O Mercado só conhece um produto pelo `produto_cadastrado` (ADR-002); a leitura do `public` está desligada (ADR-024) | Esses produtos dão `404 PRODUTO_NAO_ENCONTRADO` na vitrine e no balanço (F-27 do QA) até serem cadastrados pela API, com unidade do contrato |
+| Duração em minutos só com um fornecedor elegível | A sugestão no banco do grupo de Banco guarda horas inteiras (ADR-008, DG-73) | Com vários fornecedores, o leilão dura no mínimo 1 h |
 | Schema `mercado` provisório | Decisão do grupo de Banco (ADR-023) | `produto`, `oferta` e `demanda` repetem dados do `public` até a migration que enxuga o schema |
 | Uma demanda pode ter várias diretas | Regra do Mercado (ADR-003) | No modelo do `public`, `demanda.fornecimento_id` é uma coluna só; o saldo e o "em negociação" precisam continuar no Mercado |
 | Token revogado aceito até expirar | Validação local (ADR-020) | Depois de logout ou bloqueio, o acesso continua até a expiração |
@@ -920,7 +935,7 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 | Quantidades decimais e IDs em texto | Inteiras e UUID | Modelo do BDSD (DG-71) |
 | Schema criado pelo Alembic do serviço na AWS | Schema criado pela migration 011 do BDSD | O RDS só muda pelas migrations do grupo de Banco |
 | `public.mercado` como tabela do Mercado | Não entrou; branch `feat/mercado-public` sem merge | Decisão do grupo de Banco (BDSD#12) |
-| Validação operacional na AWS com fluxo completo | Feita em 10/12, pela API: venda direta e leilão até o pedido (seção 13.3) | Atrasou até os usuários e os dados dos parceiros chegarem à AWS nova |
+| Validação operacional na AWS com fluxo completo | Feita em 10/12 pela API e em 14/12 pelo portal: venda direta e leilão até o pedido (seção 13.3) | Atrasou até os usuários e os dados dos parceiros chegarem à AWS nova |
 
 ---
 
@@ -930,9 +945,11 @@ Formato de cada decisão: contexto, decisão, alternativas, consequências, evid
 |---|---|---|---|
 | Banco de Dados | Migration que enxuga o schema `mercado`, revisada coluna por coluna, quando o serviço passar a usar o `public` | Dados de produto, oferta e demanda repetidos até lá | BDSD#12 (fechada em 09/12) |
 | Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Responsabilidade descrita errada | `docs/banco/README.md` do Sistema-MicServ-SD |
+| UX | "Preço inicial" do detalhe do leilão com "/ kg", sendo o valor do lote inteiro; dica de quantidade do aceite com 2 casas decimais, sendo que a API aceita só inteiros | Só exibição; a API recusa a quantidade decimal com 422 | Portal `portal-b2b-UI-UX`, `pages.js` |
+| Produtos | Cadastrar pela API, com unidade do contrato, os produtos gravados direto no banco | Sem o `produto_cadastrado`, o Mercado não conhece esses produtos | F-27 do QA |
 | QA | Reteste da ESP na versão atual e das issues #61 e #62, respondidas em 10/12 | A aprovação formal usa a v0.14; nos relatórios diários, o grupo passou nas 27 verificações feitas na AWS em 10/12 | INT-MRC-09 |
 
-Resolvidas desde 07/12: usuários e empresas na AWS (Identity-Service#40 e issue #55 fechadas; logins de comprador e vendedor funcionando em 10/12); `INSERT` em `fornecimentos.fornecimento_oferta` para a Negociação (migração 019 do BDSD, 10/12); Mercado fora dos consumidores de `lance_realizado` (02/12) e endereço HTTPS oficial (`portal-b2b.printf-pedro.com.br`, 10/12); telas do Mercado na API real (commit `0caf4f5` do portal, 11/12).
+Resolvidas desde 07/12: usuários e empresas na AWS (Identity-Service#40 e issue #55 fechadas; logins de comprador e vendedor funcionando em 10/12); `INSERT` em `fornecimentos.fornecimento_oferta` para a Negociação (migração 019 do BDSD, 10/12); Mercado fora dos consumidores de `lance_realizado` (02/12) e endereço HTTPS oficial (`portal-b2b.printf-pedro.com.br`, 10/12); telas do Mercado na API real (commit `0caf4f5` do portal, 11/12); campos das telas do Mercado, 422 do Pedidos no proxy e aceite em minutos pela tela (UI-UX#35, commit `e161846` do portal, 14/12).
 
 ---
 
@@ -983,6 +1000,7 @@ Resolvidas desde 07/12: usuários e empresas na AWS (Identity-Service#40 e issue
 | 0.21 | 10/12/2026 | Mensagens de 404/422 e nota de propagação por evento (issue #62 do QA) |
 | 0.22 | 12/12/2026 | Situação atualizada: fluxo completo na AWS (venda direta e leilão), leitura do `public` desligada (DG-72) e dependências com Infra, Banco e UX fechadas |
 | 0.23 | 13/12/2026 | Duração do leilão em minutos para demonstração, só com um fornecedor elegível (DG-73, ADR-008) |
+| 0.23 | 14/12/2026 | Versão final do relatório: fluxo completo pelo portal (seção 13.3), telas do portal corrigidas (UI-UX#35) e limitações e pendências atualizadas |
 
 | Commit | Data | Mudança no código |
 |---|---|---|
@@ -997,3 +1015,4 @@ Resolvidas desde 07/12: usuários e empresas na AWS (Identity-Service#40 e issue
 | `b72f304` | 06/12 | Deploy com Trivy e *rolling update* |
 | `86e2667` | 10/12 | Cliente HTTP para as telas do portal (`integracoes/ux/`) |
 | `d006b70` | 10/12 | Mensagens de 404 e 422 que avisam da propagação por evento |
+| `0c38e19` | 13/12 | Duração do leilão em minutos no aceite que fecha o lote (DG-73) |

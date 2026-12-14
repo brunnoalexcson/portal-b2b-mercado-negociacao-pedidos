@@ -25,7 +25,7 @@ A suíte de aceitação usa dublês das portas e roda sem infraestrutura. Os tes
 wsl sh -c 'docker build --target test --build-context contratos=docs/mercado/contratos -t mercado-service:test services/mercado-service'
 ```
 
-Resultado esperado: `236 passed, 24 skipped`. Os 4 testes de `tests/test_fluxo_real.py` e os 20 de `tests/test_bdsd.py` só rodam dentro da demonstração, que tem PostgreSQL.
+Resultado esperado: `243 passed, 28 skipped`. Os 4 testes de `tests/test_fluxo_real.py` e os 20 de `tests/test_bdsd.py` só rodam dentro da demonstração, que tem PostgreSQL; os 4 de `tests/test_duracao_minutos_postgres.py` rodam com `MERCADO_BDSD_ADMIN_URL` apontando para um PostgreSQL.
 
 ## Demonstração local
 

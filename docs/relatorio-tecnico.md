@@ -5,7 +5,7 @@
 **Serviços:** `mercado-service` (8105), `negociacao-service` (8106) e `pedidos-service` (8107)  
 **Integrantes:** Brunno Alexcson (Mercado), Caio Almeida Oliveira (Negociação/Leilão), Daniel Junio (Pedidos)  
 **Especificações:** ESP-MRC-001 v0.23, ESP-NEG-001 v1.15, ESP-PED-001 v2.4  
-**Data:** 07/12/2026  
+**Data:** 07/12/2026 (versão final em 14/12/2026)  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos>
 
 ---
@@ -338,9 +338,9 @@ Nenhum serviço roda migração na AWS.
 
 ### 11.1 Testes automatizados
 
-| Serviço | Testes (com os parametrizados) | Resultado em 07/12 |
+| Serviço | Testes (com os parametrizados) | Resultado |
 |---|---|---|
-| Mercado | 260 | 256 aprovados com PostgreSQL; 4 só rodam no compose de demonstração, onde também passam |
+| Mercado | 271 | Em 14/12: 267 aprovados com PostgreSQL; 4 só rodam no compose de demonstração, onde também passam |
 | Negociação | 234, mais 46 testes Node do cliente de UX | Em 10/12: 218 aprovados sem banco e 16 de fluxo real no compose de demonstração, também na CI do deploy |
 | Pedidos | 129, mais 46 testes Node do cliente de UX | Todos aprovados no deploy (relatório de Pedidos, seção 13) |
 
@@ -363,7 +363,7 @@ Nenhum serviço roda migração na AWS.
 
 Mercado e Pedidos ficam acima da meta de 85%. A Negociação, isolada, não comprova a meta (limite inferior de 80,1% no relatório do QA); os três serviços juntos, sim (154 de 161, 95,7%). Os relatórios estão no repositório do QA (`AmandaBfa/AED---Processo-e-Artefato-SD-`, `docs/portal-b2b-mercado-negociacao-pedidos/`).
 
-### 11.3 Ambiente da AWS (07/12, 10/12 e 13/12/2026)
+### 11.3 Ambiente da AWS (07/12, 10/12, 13/12 e 14/12/2026)
 
 | Teste | Resultado |
 |---|---|
@@ -372,6 +372,7 @@ Mercado e Pedidos ficam acima da meta de 85%. A Negociação, isolada, não comp
 | Fluxo completo autenticado (10/12, pela API) | Venda direta: compra imediata (201) até o pedido em `VENDA_CONCLUIDA` e depois `AGUARDANDO_FRETE`, com o frete aberto na Logística. Leilão: sugestão aberta por demanda acima da oferta, aceite do fornecedor, `LEILAO_DIRETO`, reserva confirmada, lance do comprador e encerramento pela Negociação, com o Mercado em `CONCLUIDA` e o pedido em `VENDA_CONCLUIDA`. IDs no relatório geral do Mercado, seção 13.3 |
 | API de Pedidos por perfil (13/12) | 153 de 153 verificações com 4 personas, 7 contextos e 5 pedidos reais: o comprador vê só o que comprou, o fornecedor vê também o pedido temporário cancelado sem comprador, a transportadora recebe 403 e outra empresa recebe 404; destino com 422, 403, 404, 200 sem versão nova e 409 conforme a ESP. Detalhe em `services/pedidos-service/validacao/testes-manuais-aws-2026-12-13/` |
 | Fluxo completo pelo portal (13/12) | Comprador da Filial: demanda, vitrine, venda direta com compra imediata, pedido em `VENDA_CONCLUIDA` em 1,5 s, destino pela tela de Pedidos, solicitação de frete aberta pela Logística em 0,45 s, cotação da transportadora e frete escolhido pela tela, com o pedido em `FRETE_SELECIONADO` e a entrega criada em `AGUARDANDO_COLETA`. Só a entrega não foi conferida |
+| Mercado pelo portal (14/12) | Produto novo em KG e oferta da Matriz de 80 kg. Venda direta de 20 kg com compra imediata (R$ 760,00, venda fechada e pedido criado). Demanda de 120 kg: balanço `DEMANDA_EXCEDENTE` (60 × 120) e sugestão aberta; aceite de 60 kg com `duracaoLeilaoMinutos = 3`, que fechou o lote (único fornecedor elegível); dois lances da Filial; leilão encerrado pela Negociação no horário, `CONCLUIDA` no Mercado, pedido de R$ 2.400,00 e saldo da demanda de 120 para 60. Depois da correção das telas (UI-UX#35), o aceite em minutos também foi feito pela tela, com leilão de 3 min criado. IDs no relatório geral do Mercado, seção 13.3 |
 
 Desde a noite de 10/12, a API só responde pelo domínio oficial `https://portal-b2b.printf-pedro.com.br` (o ALB direto devolve 403), e o `/health/ready` público não mostra mais o detalhe de cada serviço. No relatório diário do QA de 10/12, o grupo passou nas 27 verificações feitas na AWS.
 
@@ -511,6 +512,8 @@ As ADRs 0001 (dinheiro) e 0002 (leilão conjunto), de 13/11, foram incorporadas 
 | Id da oferta diferente no `public.fornecimento` e nos eventos | A Negociação grava a ligação entre os dois ids em `fornecimentos.fornecimento_oferta` (D60); o `INSERT` nessa tabela para o `svc_negociacao` veio na migração 019 do Banco, em 10/12 |
 | p95 de leitura da Negociação acima do limite sob carga (NEG-CA-58, não atendido; D61 da ESP) | No modelo do Banco, medido em 10/12 na demo local: lances com p95 de 93 ms e nenhum 5xx, mas leituras com p95 de 1,18 s no roteiro completo do k6 e de 502 a 611 ms num ciclo curto só de leituras (200 usuários por 30 s). Sem carga, a lista leva de 16 a 41 ms e o detalhe de 5 a 8 ms, o que aponta para espera sob carga (provavelmente o pool de 5 conexões por réplica); a causa não foi confirmada. No NEG-CA-57, a retomada depois de religar as réplicas passou a contar do `/health/ready` e ficou em 0,3 s (1,6 a 2,3 s contando do comando); o encerramento com as réplicas no ar não foi medido de novo no modelo do Banco |
 | Teste de carga não executado na AWS | Sem medida de desempenho com muitos usuários no ambiente real |
+| Mercado: produtos gravados direto no banco, fora da API de Produtos | O Mercado só conhece um produto pelo `produto_cadastrado` (a leitura do `public` está desligada, DG-72); esses produtos dão `404 PRODUTO_NAO_ENCONTRADO` na vitrine e no balanço (F-27 do QA) até serem cadastrados pela API, com unidade do contrato |
+| Mercado: duração do leilão em minutos só com um fornecedor elegível | Com vários fornecedores, a duração mínima é 1 h, porque a sugestão no banco guarda horas inteiras (DG-73) |
 | Token revogado aceito até expirar | Validação local do token nos três |
 | Outbox, eventos processados e auditoria sem limpeza | As tabelas crescem com o uso |
 
@@ -534,7 +537,8 @@ As ADRs 0001 (dinheiro) e 0002 (leilão conjunto), de 13/11, foram incorporadas 
 |---|---|---|
 | Banco de Dados | Migrations que enxugam o schema provisório `mercado`, quando o serviço passar a usar o `public` | Mercado (BDSD#12, fechada em 09/12) |
 | Fornecimento | Corrigir a documentação que atribui ao Mercado a gravação de `public.fornecimento` | Mercado |
-| UX | Telas do Mercado e da Negociação no portal publicado, vistas em 13/12: preço da oferta como "R$ NaN,NaN" (a API devolve o número), demanda nova como "Encerrada" (a API devolve `AGUARDANDO`), fornecedor "—" e data de abertura "NaN" na negociação; o proxy do portal devolve 404/400 onde a API de Pedidos daria 422. A UI-UX#24 foi fechada em 12/12 | Mercado, Negociação e Pedidos |
+| UX | Dois detalhes nas telas do Mercado: o "Preço inicial" do detalhe do leilão aparece "/ kg", mas é o valor do lote inteiro; e a dica de quantidade do aceite fala em 2 casas decimais, mas a API aceita só inteiros (DG-71). Os demais erros vistos em 13/12 foram corrigidos em 14/12 (UI-UX#35, commit `e161846` do portal): preço, situação da demanda, fornecedor e datas nas telas do Mercado, 422 do Pedidos no proxy e duração em minutos no aceite | Mercado |
+| Produtos | Cadastrar pela API os produtos gravados direto no banco (F-27 do QA), com unidade KG, TON, UN, CX ou L, para que o `produto_cadastrado` chegue ao Mercado | Mercado |
 | Logística | Conferir na AWS a entrega até `ENTREGUE` (o pedido `f3c7115d` tem coleta prevista para 14/12) | Pedidos |
 | Banco de Dados, Infra e Logística | Limpar os dados de teste da AWS; os pedidos de teste do QA já têm frete aberto (issue #63) | Pedidos |
 | QA | Reteste sobre as versões atuais das especificações | Os três |
@@ -566,3 +570,4 @@ Resolvida desde 07/12: empresas em `public.empresa` e usuários na AWS (issue #5
 | 1.5 | 13/12/2026 | Negociação: validação operacional (§11.1), principais decisões da ESP-NEG-001 e destino das ADRs 0001 e 0002 (§12) |
 | 1.6 | 13/12/2026 | Pedidos: uso de IA (§1.4), testes manuais na AWS e fluxo completo pelo portal (§11.3), pendências com UX, Logística e Banco (§16); fluxo até `FRETE_SELECIONADO` |
 | 1.7 | 13/12/2026 | Mercado: ESP-MRC-001 v0.23, com a duração do leilão em minutos no aceite que já fecha o lote (DG-73), testada na AWS em 13/12 |
+| 1.8 | 14/12/2026 | Versão final. Mercado: testes de 14/12 (§11.1), fluxo completo pelo portal com leilão de 3 min (§11.3), limitações de produtos fora da API e da duração em minutos (§14) e pendências com UX e Produtos (§16) |
