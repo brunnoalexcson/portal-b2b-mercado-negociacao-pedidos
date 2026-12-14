@@ -89,6 +89,8 @@ Cada serviço possui sua própria stack Docker de demonstração com PostgreSQL 
 
 ## Documentação
 
+**Documento de requisitos:** as três especificações abaixo formam o documento de requisitos do grupo, sem um arquivo consolidado à parte (decisão da issue #42): [ESP-MRC-001](docs/mercado/requisitos.md) (Mercado), [ESP-NEG-001](docs/negociacao/requisitos.md) (Negociação e Leilão) e [ESP-PED-001](docs/pedidos/requisitos.md) (Pedidos). Cada uma segue o modelo ERS-LLM do QA, com requisitos, regras de negócio, critérios de aceitação, contratos e decisões.
+
 - [Relatório técnico do grupo](docs/relatorio-tecnico.md): arquitetura, decisões (ADRs), testes, limitações e pendências dos três serviços.
 - [Mercado: visão geral, fronteiras e pendências](docs/mercado/README.md) — [ESP-MRC-001 v0.23](docs/mercado/requisitos.md), [contratos de eventos](docs/mercado/contratos/) e [guia de execução](services/mercado-service/README.md)
 - [Negociação e Leilão: visão geral, fronteiras e pendências](docs/negociacao/README.md) — [ESP-NEG-001 v1.15](docs/negociacao/requisitos.md), [contratos de eventos](docs/negociacao/contratos/), [guia de execução](services/negociacao-service/README.md), [validação operacional](services/negociacao-service/validacao/relatorio-operacional.md) e [teste integrado no kit](services/negociacao-service/validacao/relatorio-integrado.md)

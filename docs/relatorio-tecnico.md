@@ -4,7 +4,7 @@
 **Sistema:** Portal B2B Distribuído (disciplina de Sistemas Distribuídos, 2026)  
 **Serviços:** `mercado-service` (8105), `negociacao-service` (8106) e `pedidos-service` (8107)  
 **Integrantes:** Brunno Alexcson (Mercado), Caio Almeida Oliveira (Negociação/Leilão), Daniel Junio (Pedidos)  
-**Especificações:** ESP-MRC-001 v0.22, ESP-NEG-001 v1.15, ESP-PED-001 v2.4  
+**Especificações:** ESP-MRC-001 v0.23, ESP-NEG-001 v1.15, ESP-PED-001 v2.4  
 **Data:** 07/12/2026  
 **Repositório:** <https://github.com/brunnoalexcson/portal-b2b-mercado-negociacao-pedidos>
 
@@ -565,3 +565,4 @@ Resolvida desde 07/12: empresas em `public.empresa` e usuários na AWS (issue #5
 | 1.4 | 13/12/2026 | Mercado: fluxo completo na AWS em 10/12 (§11.3), prontidão pelo domínio oficial (§13) e limitação de usuários na AWS removida (§14) |
 | 1.5 | 13/12/2026 | Negociação: validação operacional (§11.1), principais decisões da ESP-NEG-001 e destino das ADRs 0001 e 0002 (§12) |
 | 1.6 | 13/12/2026 | Pedidos: uso de IA (§1.4), testes manuais na AWS e fluxo completo pelo portal (§11.3), pendências com UX, Logística e Banco (§16); fluxo até `FRETE_SELECIONADO` |
+| 1.7 | 13/12/2026 | Mercado: ESP-MRC-001 v0.23, com a duração do leilão em minutos no aceite que já fecha o lote (DG-73), testada na AWS em 13/12 |
